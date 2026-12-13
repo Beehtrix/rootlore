@@ -25,7 +25,7 @@ Create a new repository on GitHub.
 
 Install the Mac or Windows app from the [latest release](https://github.com/tanakaisworking/rootlore/releases/latest). The `rootlore` command inside the app does the syncing.
 
-Signing in for sync happens in your browser: sign in with GitHub and choose the repository from step 1 (this installs Rootlore's GitHub App on that repository). In the app, Settings → Obsidian sync shows a Sign in button when you click Compare in step 5 and sign-in is needed. In a terminal, run `rootlore login`.
+Signing in for sync happens in your browser: sign in with GitHub and choose the repository from step 1 (this installs Rootlore's GitHub App on that repository). In the app, Settings → Work with Obsidian shows a Sign in button when you click Compare in step 5 and sign-in is needed. In a terminal, run `rootlore login`.
 
 ## 3. Choose the folder to sync
 
@@ -44,7 +44,7 @@ Stop Obsidian Sync before you start.
 
 ## 5. Compare before you start (changes nothing)
 
-**In the app:** in Settings → Obsidian sync, use Choose… to pick the folder from step 3, then click Compare.
+**In the app:** in Settings → Work with Obsidian, use Choose… to pick the folder from step 3, then click Compare.
 
 **In a terminal:**
 
@@ -65,7 +65,7 @@ With a new repository, almost everything is "Only in this folder", and the READM
 
 ## 6. Start syncing
 
-**In the app:** check "It's off, or I don't use it" under Turn off Obsidian Sync, and Start syncing becomes available. It brings the folder and GitHub in step and sets sync to run at every sign-in. Sync keeps running after you close the app.
+**In the app:** check "I disconnected it, or I don't use it" under Disconnect Obsidian Sync, and Start syncing becomes available. It brings the folder and GitHub in step and sets sync to run at every sign-in. Sync keeps running after you close the app.
 
 **In a terminal:**
 
@@ -84,7 +84,7 @@ The log records only counts and kinds of events, never file names or note text.
 ## 7. Later
 
 - **Sync `.obsidian/` settings too:** turn on "Also sync .obsidian/ settings" in the app, or run `rootlore sync config --obsidian on`. Themes, snippets, plugins, and their settings stay the same across computers. Workspace layout (`workspace*.json`) isn't synced. Not available for public repositories.
-- **Check on it:** the app's Obsidian sync section, or `rootlore sync status`.
+- **Check on it:** the app's Work with Obsidian section, or `rootlore sync status`.
 
 ## When a note differs
 
