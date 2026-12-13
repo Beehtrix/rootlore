@@ -1,4 +1,4 @@
-// vault-web: 設定のページの「Obsidian と同期」（デスクトップ版だけ）の、画面に出す中身を決める純粋な関数と、本体（Rust）への呼び出し。
+// vault-web: 設定のページの「Obsidian との連携」（デスクトップ版だけ）の、画面に出す中身を決める純粋な関数と、本体（Rust）への呼び出し。
 // 同期は同梱の CLI（rootlore sync …）が常駐して行い、アプリは常駐しない。様子は CLI の status.json を本体が読んで返す
 // （desktop/src-tauri/src/obsidian_sync.rs）。画面の部品は components/vault_web_obsidian_sync_section.tsx。
 import { t } from "./vault_web_i18n.ts";
@@ -91,8 +91,8 @@ export function previewRows(p: SyncPreview): PreviewRow[] {
       label: t("食い違い", "Different"),
       count: p.differ,
       effect: t(
-        "GitHub の版にそろえ、このフォルダの版は「.conflicted-日時」の写しに残します",
-        "The GitHub version is kept, and this folder's version is saved as a .conflicted-<date> copy",
+        "GitHub の内容を採用し、このフォルダの内容は別ファイルに残します",
+        "GitHub's version is kept, and this folder's version is saved as a separate file",
       ),
     },
   ];
@@ -129,7 +129,7 @@ export function previewRows(p: SyncPreview): PreviewRow[] {
 /** 画面で確かめた結果と、そのとき選んでいたフォルダ（CLI が返すパスは OS が書き直すことがあるので、画面の値で比べる） */
 export type CheckedPreview = { folder: string; preview: SyncPreview };
 
-/** 「同期を始める」を押せるか。今のフォルダで確かめ終えて、Obsidian Sync をオフにしたと確かめたときだけ */
+/** 「同期を始める」を押せるか。今のフォルダで確かめ終えて、Obsidian Sync を切断したと確かめたときだけ */
 export function canStart(checked: CheckedPreview | null, folder: string, obsidianSyncOff: boolean): boolean {
   return checked !== null && checked.folder === folder && obsidianSyncOff;
 }
@@ -151,7 +151,7 @@ export function syncScreen(overview: SyncOverview | null | "error"): SyncScreen 
 export function daemonLabel(o: Pick<SyncOverview, "daemon" | "status">): { text: string; tone: "ok" | "warn" | "off" } {
   if (o.daemon === "paused") return { text: t("一時停止中", "Paused"), tone: "warn" };
   if (o.daemon === "stopped") return { text: t("停止中", "Stopped"), tone: "off" };
-  if (o.status?.stopReason) return { text: t("動作中（同期を止めています）", "Running (sync on hold)"), tone: "warn" };
+  if (o.status?.stopReason) return { text: t("同期を止めています", "Sync on hold"), tone: "warn" };
   return { text: t("動作中", "Running"), tone: "ok" };
 }
 
@@ -179,16 +179,16 @@ export function stopReasonText(reason: string | null | undefined): string | null
       );
     case "repo":
       return t(
-        "Rootlore で開いているリポジトリが、同期フォルダのリポジトリと違うため、同期を止めています。",
-        "Sync is on hold because Rootlore is connected to a different repository than the sync folder.",
+        "Rootlore で開いているリポジトリが、同期フォルダのリポジトリと違うため、同期を止めています。同期フォルダのリポジトリを開き直してください。",
+        "Sync is on hold because Rootlore is connected to a different repository than the sync folder. Reopen the sync folder's repository in Rootlore.",
       );
     case "deletes":
       return t(
-        "一度に多くのファイルが消えたため、削除の送信を止めています。ターミナルで rootlore sync confirm-deletes を実行すると送信し、rootlore sync restore を実行すると手元に戻します。",
-        "Many files were deleted at once, so the deletions are on hold. In a terminal, run rootlore sync confirm-deletes to send them, or rootlore sync restore to bring the files back.",
+        "一度に多くのファイルが消えたため、GitHub への削除の反映を止めています。そのまま消すなら「rootlore sync confirm-deletes」、元に戻すなら「rootlore sync restore」を、ターミナルアプリで実行してください。",
+        "Many files were deleted at once, so the deletions aren't being sent to GitHub yet. To delete them, run \"rootlore sync confirm-deletes\" in the Terminal app. To bring the files back, run \"rootlore sync restore\".",
       );
     default:
-      return t("同期を止めています。", "Sync is on hold.");
+      return t("同期を止めています。続く場合は、アプリを再起動してください。", "Sync is on hold. If this continues, restart the app.");
   }
 }
 
@@ -216,11 +216,11 @@ export function failureText(kind: FailureKind): string {
       );
     case "public":
       return t(
-        "公開リポジトリでは .obsidian/ を同期できません。プラグインの設定に API キーなどが入っていることがあるためです。",
-        "You can't sync .obsidian/ with a public repository, because plugin settings can contain API keys.",
+        "公開リポジトリでは .obsidian/ を同期できません。プラグインの設定に API キーなどが入っていることがあるためです。リポジトリを非公開にしてください。",
+        "You can't sync .obsidian/ with a public repository, because plugin settings can contain API keys. Make the repository private.",
       );
     case "already":
-      return t("このパソコンでは、もう別のフォルダを同期しています。", "This computer is already syncing another folder.");
+      return t("このパソコンでは、すでに別のフォルダを同期しています。同期できるフォルダは1つだけです。このページを開き直して、今のフォルダを確かめてください。", "This computer is already syncing another folder, and only one folder can sync. Reopen this page to check the current folder.");
     case "empty":
       return t(
         "GitHub のリポジトリが空です。GitHub でリポジトリに README などのファイルを1つ作ってから、もう一度お試しください。",
@@ -228,7 +228,7 @@ export function failureText(kind: FailureKind): string {
       );
     case "folder":
       return t(
-        "このフォルダは同期に使えません。iCloud Drive・Dropbox などのクラウドのフォルダや、アプリのキャッシュは選べません。",
+        "このフォルダは同期に使えません。iCloud Drive・Dropbox などのクラウドのフォルダや、アプリのキャッシュは選べません。別のフォルダを選んでください。",
         "This folder can't be used. Choose a folder outside iCloud Drive, Dropbox, other cloud folders, and app caches.",
       );
     case "timeout":
@@ -236,7 +236,7 @@ export function failureText(kind: FailureKind): string {
     case "busy":
       return t("ほかの操作が終わるまでお待ちください。", "Wait for the other action to finish.");
     case "other":
-      return t("完了できませんでした。", "Couldn't finish.");
+      return t("完了できませんでした。もう一度お試しください。続く場合は、アプリを再起動してください。", "Couldn't finish. Try again. If it keeps happening, restart the app.");
   }
 }
 
@@ -271,7 +271,7 @@ export function openResultText(result: OpenResult): string | null {
     case "missing":
       return t("ファイルが見つかりません。同期が終わってから、もう一度お試しください。", "The file can't be found. Try again after the next sync.");
     case "not-set-up":
-      return t("まだ同期していません。", "Sync isn't set up yet.");
+      return t("まだ同期していません。同期を始めてから開いてください。", "Sync isn't set up yet. Start syncing, then try again.");
     case "failed":
       return t(
         "Obsidian で開けませんでした。Obsidian で「フォルダを保管庫として開く」から同期フォルダを一度開いてください。",

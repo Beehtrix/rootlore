@@ -99,7 +99,7 @@ On Windows, the installer puts the CLI next to the app as `rootlore-cli.exe` (`%
 
 ## Obsidian sync
 
-Settings → Obsidian sync sets up a folder that Obsidian can open. The sync itself is the bundled CLI's background process (`rootlore sync run`, started at login by `rootlore sync install`), so it keeps running after the app quits. The app never runs in the background for it.
+Settings → Work with Obsidian sets up a folder that Obsidian can open. The sync itself is the bundled CLI's background process (`rootlore sync run`, started at login by `rootlore sync install`), so it keeps running after the app quits. The app never runs in the background for it.
 
 `src-tauri/src/obsidian_sync.rs` gives the screen (`silverbullet/client/components/vault_web_obsidian_sync_section.tsx`) five commands. They are allowed only for the bundled screen at `127.0.0.1:37420` (`capabilities/sync.json`), not for rootlore.app.
 

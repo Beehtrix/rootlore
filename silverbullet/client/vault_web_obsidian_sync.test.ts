@@ -116,7 +116,7 @@ test("初回の確認（--dry-run --json）を読む", () => {
   expect(parsePreview(JSON.stringify({ ...JSON.parse(previewLine), repo: 1 }))).toBeNull();
 });
 
-test("比べ終えて Obsidian Sync をオフにしたときだけ始められる", () => {
+test("比べ終えて Obsidian Sync を切断したときだけ始められる", () => {
   const checked = { folder: "/Users/me/Vault", preview: parsePreview(previewLine)! };
   expect(canStart(null, "/Users/me/Vault", true)).toBe(false);
   expect(canStart(checked, "/Users/me/Vault", false)).toBe(false);

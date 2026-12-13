@@ -1,5 +1,5 @@
-// vault-web: 設定のページの「Obsidian と同期」（デスクトップ版だけ）。
-// 同期フォルダを選んで同梱の CLI で同期を始め、常駐の様子・食い違い（衝突）を出し、Obsidian で開く。
+// vault-web: 設定のページの「Obsidian との連携」（デスクトップ版だけ）。
+// 同期フォルダを選んで同梱の CLI で同期を始め、常駐の様子・食い違いを出し、Obsidian で開く。
 // 文言と状態の分かれ目は vault_web_obsidian_sync.ts、本体（Rust）の命令は desktop/src-tauri/src/obsidian_sync.rs。
 // アプリは常駐しない。同期は CLI の常駐（ログイン時に自動起動）が続ける。
 import type { ComponentChildren } from "preact";
@@ -65,7 +65,7 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
   const [message, setMessage] = useState<Message | null>(null);
   /** 初回の確認（dry-run）の結果と、そのときのフォルダ */
   const [checked, setChecked] = useState<CheckedPreview | null>(null);
-  /** 「Obsidian Sync をオフにした」の確認 */
+  /** 「Obsidian Sync を切断した」の確認 */
   const [syncOff, setSyncOff] = useState(false);
   const loaded = overview && overview !== "error" ? overview : null;
   const repoPrivate = useRepoPrivate(client, loaded?.repo ?? null);
@@ -172,7 +172,7 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
   const inSetupStep = screen === "setup" && !!message?.preview;
   return (
     <section className="vw-dialog-section vw-sync" aria-busy={busy !== null}>
-      <h3>{t("Obsidian と同期", "Obsidian sync")}</h3>
+      <h3>{t("Obsidian との連携", "Work with Obsidian")}</h3>
       <p className="vw-account-sub">
         {t(
           "このパソコンのフォルダをノートと同期し、Obsidian で編集できるようにします。同期はバックグラウンドで続き、このアプリを閉じても止まりません。",
@@ -180,11 +180,11 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
         )}
       </p>
       {screen === "loading" && <p className="vw-dialog-note">{t("読み込み中…", "Loading…")}</p>}
-      {screen === "error" && <p className="vw-connect-error" role="alert">{t("同期の状態を読み込めませんでした。", "Couldn't load the sync status.")}</p>}
+      {screen === "error" && <p className="vw-connect-error" role="alert">{t("同期の状態を読み込めませんでした。ページを開き直してください。", "Couldn't load the sync status. Reload the page.")}</p>}
       {screen === "unsupported" && <p className="vw-dialog-note">{t("今は Mac と Windows でだけ使えます。", "Available on Mac and Windows only for now.")}</p>}
       {screen === "no-cli" && (
         <p className="vw-dialog-note">
-          {t("このアプリには同期のためのコマンドが入っていません。最新版を入れ直してください。", "This copy of the app doesn't include the sync tool. Reinstall the latest version.")}
+          {t("このアプリには同期に必要な部品が入っていません。最新版を入れ直してください。", "This copy of the app doesn't include the sync tool. Reinstall the latest version.")}
         </p>
       )}
       {screen === "setup" && loaded && (
@@ -241,7 +241,7 @@ function SetupView({ folder, busy, checked, checkMessage, syncOff, onSyncOff, on
         </div>
         <p className="vw-dialog-note">
           {t(
-            "今の Obsidian の保管庫（Vault）のフォルダも、新しいフォルダも選べます。iCloud Drive や Dropbox などのクラウドのフォルダは選べません。",
+            "今の Obsidian の保管庫のフォルダも、新しいフォルダも選べます。iCloud Drive や Dropbox などのクラウドのフォルダは選べません。",
             "Choose the folder of your current Obsidian vault, or a new folder. Cloud folders such as iCloud Drive and Dropbox can't be used.",
           )}
         </p>
@@ -281,16 +281,16 @@ function SetupView({ folder, busy, checked, checkMessage, syncOff, onSyncOff, on
         )}
       </li>
       <li>
-        <h4>{t("Obsidian Sync をオフにする", "Turn off Obsidian Sync")}</h4>
+        <h4>{t("Obsidian Sync を切断する", "Disconnect Obsidian Sync")}</h4>
         <p className="vw-dialog-note">
           {t(
-            "Obsidian Sync と Rootlore の両方が同じフォルダに書き込むと、変更がぶつかります。Obsidian の 設定 → Sync で、リモート保管庫を切断（Disconnect）してください。",
-            "If Obsidian Sync and Rootlore both write to the same folder, their changes collide. In Obsidian, go to Settings → Sync and disconnect the remote vault.",
+            "Obsidian Sync と Rootlore の両方が同じフォルダに書き込むと、変更がぶつかります。Obsidian の「設定」→「Sync」で、この保管庫の Sync を切断してください。",
+            "If Obsidian Sync and Rootlore both write to the same folder, their changes collide. In Obsidian, go to Settings → Sync and disconnect this vault.",
           )}
         </p>
         <label className="vw-sync-check">
           <input type="checkbox" checked={syncOff} onChange={(e) => onSyncOff((e.currentTarget as HTMLInputElement).checked)} />
-          {t("オフにした（または使っていない）", "It's off, or I don't use it")}
+          {t("切断した（または使っていない）", "I disconnected it, or I don't use it")}
         </label>
       </li>
       <li>
@@ -366,11 +366,11 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
       </div>
       {conflicts.length > 0 && (
         <div className="vw-sync-conflicts" role="status">
-          <h4>{t(`競合 ${conflicts.length} 件`, `${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"}`)}</h4>
+          <h4>{t(`食い違い ${conflicts.length} 件`, `${conflicts.length} ${conflicts.length === 1 ? "file differs" : "files differ"}`)}</h4>
           <p className="vw-account-sub">
             {t(
-              "同じノートが両方で変わったため、手元の版を写しに残しました。ノートを直したい内容にしてから、写しを消すと解消します。",
-              "A note changed in both places, so your local version was saved as a copy. Edit the note to what you want, then delete the copy.",
+              "同じノートが両方で変わったため、このフォルダの内容を別ファイルに残しました。ノートを仕上げて、別ファイルを削除すると解消します。",
+              "A note changed in both places, so this folder's version was saved as a separate file. Finish the note, then delete that file to resolve this.",
             )}
           </p>
           <ul>
@@ -379,7 +379,7 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
                 <span className="vw-sync-path">{c.note}</span>
                 <span className="vw-sync-conflict-buttons">
                   <Button onClick={() => void open(c.note)}>{t("ノートを開く", "Open note")}</Button>
-                  <Button onClick={() => void open(c.copy)}>{t("写しを開く", "Open copy")}</Button>
+                  <Button onClick={() => void open(c.copy)}>{t("別ファイルを開く", "Open saved version")}</Button>
                 </span>
               </li>
             ))}

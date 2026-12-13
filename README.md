@@ -159,7 +159,7 @@ Opening the first link (a click, or `open '<link>'` in the terminal) brings the 
 
 ### Keeping a folder in step for Obsidian
 
-`rootlore sync init <folder>` downloads your notes into a plain folder that Obsidian can open, and `rootlore sync install` keeps that folder in step with GitHub from then on: it starts `rootlore sync run` now and every time you sign in to your computer. Edits in the folder reach GitHub a few seconds after you stop typing, and changes on GitHub arrive within a minute. The app's Settings → Obsidian sync does the same with buttons.
+`rootlore sync init <folder>` downloads your notes into a plain folder that Obsidian can open, and `rootlore sync install` keeps that folder in step with GitHub from then on: it starts `rootlore sync run` now and every time you sign in to your computer. Edits in the folder reach GitHub a few seconds after you stop typing, and changes on GitHub arrive within a minute. The app's Settings → Work with Obsidian does the same with buttons.
 
 Moving from Obsidian Sync? Follow [Moving from Obsidian Sync to Rootlore sync](docs/migrate-from-obsidian-sync.md) ([日本語](docs/migrate-from-obsidian-sync.ja.md)). Disconnect Obsidian Sync first: the two must never write to the same folder at once. `rootlore sync init <folder> --dry-run` shows what would be sent, downloaded, or kept as a conflict copy without changing anything.
 
