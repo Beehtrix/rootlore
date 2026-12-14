@@ -11,9 +11,9 @@ use serde::Serialize;
 use super::alert::Snapshot;
 use super::apply::{copy_original, local_shas, over_limit};
 use super::config::{self, SyncConfig};
+use super::names;
 use super::rules::Scope;
-use super::scan;
-use super::state::{StateDir, SyncState};
+use super::state::{Held, StateDir, SyncState};
 use crate::{now_secs, write_private, Lock, Result, LOGIN_NEEDED};
 
 pub const STATUS_FILE: &str = "status.json";
@@ -51,9 +51,23 @@ pub struct StatusFile {
     /// 手元で変わっていて、まだ送っていないファイルの数（数えられなかったら null）
     pub pending: Option<usize>,
     pub conflicts: Vec<ConflictItem>,
+    /// 名前のせいで同期していないもの（GitHub で名前を変えれば同期する）。デスクトップアプリが件数と理由を出す
+    pub held: Vec<HeldName>,
     /// 同期を止めている理由: login / public / folder / repo / deletes（一括削除の確認待ち）
     pub stop_reason: Option<&'static str>,
     pub last_error: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct HeldName {
+    pub path: String,
+    /// name / taken / case（state.rs の Held）
+    pub kind: String,
+}
+
+/// 名前のせいで同期していないもの
+pub fn held_names(held: &[Held]) -> Vec<HeldName> {
+    held.iter().filter_map(|h| Some(HeldName { path: h.path.clone(), kind: h.kind.clone()? })).collect()
 }
 
 /// 同期を止めている理由（最後のエラーと、止めている削除から）
@@ -81,16 +95,18 @@ pub struct View {
 
 pub fn folder_view(folder: &Path, id: &str, state: &SyncState, scope: Scope) -> Result<View> {
     config::check_marker(folder, id)?;
-    let local = local_shas(&scan::scan(folder, &state.files, scope)?);
+    let raw = names::scan_here(folder, &state.files, &state.local_names, scope)?;
+    // 食い違いの写しは、手元の名前で返す（デスクトップアプリが Obsidian で開く）
+    let conflicts = raw.keys().filter_map(|copy| Some(ConflictItem { note: copy_original(copy)?, copy: copy.clone() })).collect();
+    let local = local_shas(&names::to_github(raw, &state.local_names));
     let base = state.base();
     let pending = local.iter().filter(|(p, sha)| base.get(*p) != Some(*sha)).count() + base.keys().filter(|p| !local.contains_key(*p)).count();
-    let conflicts = local.keys().filter_map(|copy| Some(ConflictItem { note: copy_original(copy)?, copy: copy.clone() })).collect();
     Ok(View { pending, conflicts })
 }
 
 /// 状態に残っている食い違い（フォルダを読めないときの代わり）
 pub fn recorded_conflicts(state: &SyncState) -> Vec<ConflictItem> {
-    state.files.keys().filter_map(|copy| Some(ConflictItem { note: copy_original(copy)?, copy: copy.clone() })).collect()
+    state.files.keys().map(|p| state.here(p)).filter_map(|copy| Some(ConflictItem { note: copy_original(&copy)?, copy })).collect()
 }
 
 /// 手元のフォルダの食い違い（読めなければ状態に残っているもの）と、未送信の数
@@ -133,6 +149,7 @@ pub fn build(config: &SyncConfig, dir: &StateDir, state: &SyncState, daemon: Dae
         last_push_at: state.last_push_at,
         pending,
         conflicts,
+        held: held_names(&state.held),
         stop_reason: stop_reason(state),
         last_error: state.last_error.clone(),
     }

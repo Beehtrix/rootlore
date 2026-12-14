@@ -30,7 +30,13 @@ pub fn windows_path_ok(path: &str) -> bool {
 
 /// この OS で手元に置けるパスか（Mac と Linux はこれまでどおり、すべて置ける）
 pub fn storable_here(path: &str) -> bool {
-    !cfg!(windows) || windows_path_ok(path)
+    !windows_rules() || windows_path_ok(path)
+}
+
+/// Windows の決まりで名前を見るか。デバッグビルドだけは、ROOTLORE_TEST_WINDOWS_NAMES=1 で Mac でも Windows の決まりにできる
+/// （実際の CLI で、Windows で作れない名前の扱いを確かめるため。配るリリースビルドでは効かない）
+fn windows_rules() -> bool {
+    cfg!(windows) || (cfg!(debug_assertions) && std::env::var_os("ROOTLORE_TEST_WINDOWS_NAMES").is_some_and(|v| v == "1"))
 }
 
 /// 手元に残す写し（main.rs の keep_in）の名前。この OS で置けない名前なら、使えない文字を _ に替え、

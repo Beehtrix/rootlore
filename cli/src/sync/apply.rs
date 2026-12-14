@@ -1,6 +1,7 @@
 // 計画の実行。手元のファイルを書き換える・退避するのは、書く直前に読んだ SHA が計画のときと同じ場合だけ。
 // 変わっていたら何もせず、次の周回の計画に任せる（途中で止まっても、次の周回が手元と GitHub の今から決め直す）。
 // GitHub への削除と移動は、GitHub が base の版のままのときだけ通る（違えば 409。消さずに次の周回で GitHub の版を戻す）。
+// 計画のパスは GitHub のパス。手元のファイルに触るときは state.here で手元の名前に読み替える（names.rs）。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -39,6 +40,8 @@ pub struct Ctx {
     pub allow_public: bool,
     /// 進み具合を知らせる先（rootlore sync init --progress-json のときだけ。ほかは何もしない）
     pub progress: Progress,
+    /// この OS で手元に置けるパスか（local_name::storable_here。テストでは Windows の決まりを渡す）
+    pub storable: fn(&str) -> bool,
 }
 
 #[derive(Default, Debug)]
@@ -85,13 +88,21 @@ impl Report {
     }
 
     fn hold(&mut self, path: &str, reason: impl Into<String>) {
-        self.held.push(Held { path: path.to_string(), reason: reason.into() });
+        self.held.push(Held { path: path.to_string(), reason: reason.into(), kind: None });
+    }
+
+    /// 名前のせいで置けないもの（kind は state.rs の Held を参照）。次にすること（GitHub で名前を変える）を添える
+    fn hold_name(&mut self, path: &str, kind: &str, reason: impl Into<String>) {
+        self.held.push(Held { path: path.to_string(), reason: format!("{}。{RENAME_ON_GITHUB}", reason.into()), kind: Some(kind.into()) });
     }
 
     fn notice(&mut self, path: &str, reason: impl Into<String>) {
-        self.notices.push(Held { path: path.to_string(), reason: reason.into() });
+        self.notices.push(Held { path: path.to_string(), reason: reason.into(), kind: None });
     }
 }
+
+/** 名前のせいで置けないものに添える、次にすること */
+const RENAME_ON_GITHUB: &str = "GitHub で名前を変えると同期します";
 
 /// パスの種類と上限（範囲の絞り込みは計画の前に済んでいる。種類と上限は範囲によらない）
 fn rule_of(path: &str) -> Option<Rule> {
@@ -275,7 +286,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
         match action {
             Action::Record { path, sha } => {
                 // base の本文を残してから記録する（読んだ中身が計画のときと違えば、次の周回に任せる）
-                let file = folder.join(path);
+                let file = folder.join(state.here(path));
                 let mergeable = rule_of(path).is_some_and(|r| local.get(path).is_some_and(|s| r.mergeable(s.size as usize)));
                 let same = if mergeable {
                     match fs::read(&file) {
@@ -295,10 +306,16 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
             }
             Action::HoldLocalDelete { path } => report.hold(path, DELETE_PAUSED),
             Action::HoldCaseClash { path } => {
-                report.hold(path, "大文字小文字だけが違うファイルやフォルダと重なるので、そろえていません");
+                report.hold_name(path, "case", "大文字小文字だけが違うファイルやフォルダと重なるので、そろえていません");
             }
             Action::HoldUnstorable { path } => {
-                report.hold(path, format!("{}ので、そろえていません", crate::local_name::NOT_STORABLE));
+                report.hold_name(path, "name", "この PC では使えない文字（< > \" | ? * : など）か予約名（CON や COM1 など）を含むので、そろえていません");
+            }
+            Action::HoldNameTaken { path, local } if local == path => {
+                report.hold_name(path, "taken", "この PC では、末尾に空白かドットがある別のファイルを同じ名前で置いているので、そろえていません");
+            }
+            Action::HoldNameTaken { path, local } => {
+                report.hold_name(path, "taken", format!("この PC では末尾の空白やドットを外した「{local}」に置きますが、同じ名前のファイルかフォルダがあるので、そろえていません"));
             }
             _ => {}
         }
@@ -327,7 +344,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
                 let Action::Download { path, remote, local } = action else { continue };
                 let data = bodies.get(remote).ok_or_else(|| format!("GitHub から本文を取れませんでした: {remote}"))?;
                 keep_base(&ctx.dir, path, data)?;
-                match guarded_write(&folder, path, local.as_deref(), data) {
+                match guarded_write(&folder, &state.here(path), local.as_deref(), data) {
                     Ok(Wrote::Done(size, mtime)) => {
                         state.files.insert(path.clone(), FileState { sha: remote.clone(), size, mtime });
                         report.downloaded.push(path.clone());
@@ -358,7 +375,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
     for action in actions {
         let Action::Merge { path, base, remote, .. } = action else { continue };
         let Some(rule) = rule_of(path) else { continue };
-        let (local_sha, mine) = match read_local(&folder.join(path), rule) {
+        let (local_sha, mine) = match read_local(&folder.join(state.here(path)), rule) {
             Ok(Some((sha, data, _))) => (sha, data),
             Ok(None) => continue,
             Err(reason) => {
@@ -388,7 +405,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
             // 手元の変更は GitHub にもう入っている。手元を GitHub の版にするだけ
             Ok(merged) if merged == theirs_text => {
                 keep_base(&ctx.dir, path, &theirs)?;
-                match guarded_write(&folder, path, Some(&local_sha), &theirs) {
+                match guarded_write(&folder, &state.here(path), Some(&local_sha), &theirs) {
                     Ok(Wrote::Done(size, mtime)) => {
                         state.files.insert(path.clone(), FileState { sha: remote.clone(), size, mtime });
                         report.merged.push(path.clone());
@@ -411,7 +428,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
     for action in actions {
         let Action::Upload { path, remote, .. } = action else { continue };
         let Some(rule) = rule_of(path) else { continue };
-        match read_local(&folder.join(path), rule) {
+        match read_local(&folder.join(state.here(path)), rule) {
             Ok(Some((_, data, st))) => outgoing.push(Outgoing { path: path.clone(), data, remote: remote.clone(), after: After::Uploaded { stat: st } }),
             Ok(None) => {}
             Err(reason) => report.hold(path, reason),
@@ -436,7 +453,8 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
     for action in actions {
         let Action::Move { from, to, sha } = action else { continue };
         // 手元で元に戻された、移した先も消えた、なら次の周回で決め直す
-        if fs::symlink_metadata(folder.join(from)).is_ok() || !matches!(now_at(&folder.join(to)), Now::File(_)) {
+        let (from_here, to_here) = (folder.join(state.here(from)), folder.join(state.here(to)));
+        if fs::symlink_metadata(&from_here).is_ok() || !matches!(now_at(&to_here), Now::File(_)) {
             continue;
         }
         match remote::move_file(&mut ctx.api, &ctx.repo, from, to, sha, scope.obsidian) {
@@ -448,7 +466,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
                 // 移したのは計画のときの中身。そのあと手元で中身も変わっていれば、続けて本文を送る
                 let seen = local.get(to).filter(|s| s.sha == *sha);
                 state.files.insert(to.clone(), FileState { sha: sha.clone(), size: seen.map(|s| s.size), mtime: seen.and_then(|s| s.mtime) });
-                if now_at(&folder.join(to)) != Now::File(sha.clone()) {
+                if now_at(&to_here) != Now::File(sha.clone()) {
                     report.retry = true;
                 }
                 report.moved.push((from.clone(), to.clone()));
@@ -469,7 +487,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
     ctx.progress.step(moves);
     for action in actions {
         let Action::DeleteRemote { path, sha } = action else { continue };
-        if fs::symlink_metadata(folder.join(path)).is_ok() {
+        if fs::symlink_metadata(folder.join(state.here(path))).is_ok() {
             continue;
         }
         match remote::delete(&mut ctx.api, &ctx.repo, path, sha, scope.obsidian) {
@@ -500,12 +518,13 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
     let when = stamp(now_secs());
     for action in actions {
         let Action::TrashLocal { path, local } = action else { continue };
-        let file = folder.join(path);
+        let here = state.here(path);
+        let file = folder.join(&here);
         let Ok(data) = fs::read(&file) else { continue };
         if git_blob_sha(&data) != *local {
             continue;
         }
-        write_atomic(&ctx.dir.trash_path(path, &when), &data)?;
+        write_atomic(&ctx.dir.trash_path(&here, &when), &data)?;
         if fs::remove_file(&file).is_ok() {
             state.files.remove(path);
             report.trashed.push(path.clone());
@@ -620,7 +639,7 @@ fn finish(ctx: &mut Ctx, state: &mut SyncState, item: Outgoing, sha: String, rep
             report.uploaded.push(item.path);
         }
         After::Merged { local_sha, local_data } => {
-            match guarded_write(&ctx.folder, &item.path, Some(&local_sha), &item.data) {
+            match guarded_write(&ctx.folder, &state.here(&item.path), Some(&local_sha), &item.data) {
                 Ok(Wrote::Done(size, mtime)) => {
                     state.files.insert(item.path.clone(), FileState { sha, size, mtime });
                 }
@@ -656,7 +675,9 @@ fn settle_conflict(ctx: &mut Ctx, state: &mut SyncState, job: ConflictJob, repor
     }
     for n in 0..5u64 {
         let copy = copy_name(&job.path, &stamp(now + n));
-        if state.remote.contains_key(&copy) || ctx.folder.join(&copy).exists() {
+        // 手元の写しは、手元の名前の隣に置く（元のノートが手元の名前で置かれているとき、写しの GitHub のパスもこの OS では作れない）
+        let copy_here = copy_name(&state.here(&job.path), &stamp(now + n));
+        if state.remote.contains_key(&copy) || ctx.folder.join(&copy_here).exists() {
             continue;
         }
         match remote::commit(&mut ctx.api, &ctx.repo, &[(&copy, &job.copy, None)], scope.obsidian) {
@@ -664,6 +685,9 @@ fn settle_conflict(ctx: &mut Ctx, state: &mut SyncState, job: ConflictJob, repor
                 state.etag = None;
                 let copy_sha = shas.get(&copy).cloned().unwrap_or_else(|| git_blob_sha(&job.copy));
                 state.remote.insert(copy.clone(), copy_sha.clone());
+                if copy_here != copy {
+                    state.local_names.insert(copy.clone(), copy_here.clone());
+                }
                 // 手元の編集は写しに残った。手元の版を base にして先に保存する。このあとで止まっても、手元がまた変わっても、
                 // 次の周回は（手元の版 → GitHub の版）を GitHub の変更として読み、同じ食い違いの写しを作り直さない。
                 // （送った返事が届かなかったときだけは、ここに来ないので、次の周回で写しがもう1つできることがある。本文は失われない）
@@ -673,15 +697,15 @@ fn settle_conflict(ctx: &mut Ctx, state: &mut SyncState, job: ConflictJob, repor
                 state.files.insert(job.path.clone(), FileState { sha: local_base, size: None, mtime: None });
                 ctx.dir.save(state)?;
                 keep_base(&ctx.dir, &copy, &job.copy)?;
-                if let Ok(Wrote::Done(size, mtime)) = guarded_write(&ctx.folder, &copy, None, &job.copy) {
+                if let Ok(Wrote::Done(size, mtime)) = guarded_write(&ctx.folder, &copy_here, None, &job.copy) {
                     state.files.insert(copy.clone(), FileState { sha: copy_sha, size, mtime });
                 }
                 keep_base(&ctx.dir, &job.path, &job.theirs)?;
                 // 手元がまた変わっていれば書き換えない（次の周回で、もう一度まとめる）
-                if let Ok(Wrote::Done(size, mtime)) = guarded_write(&ctx.folder, &job.path, Some(&job.local_sha), &job.theirs) {
+                if let Ok(Wrote::Done(size, mtime)) = guarded_write(&ctx.folder, &state.here(&job.path), Some(&job.local_sha), &job.theirs) {
                     state.files.insert(job.path.clone(), FileState { sha: job.remote.clone(), size, mtime });
                 }
-                report.conflicts.push((job.path, copy, recovered));
+                report.conflicts.push((state.here(&job.path), copy_here, recovered));
                 return Ok(());
             }
             // 同じ名前の写しが GitHub にあった。名前を変える
@@ -709,7 +733,7 @@ fn take_theirs(ctx: &mut Ctx, state: &mut SyncState, job: ConflictJob, report: &
     state.files.insert(job.path.clone(), FileState { sha: local_base, size: None, mtime: None });
     ctx.dir.save(state)?;
     keep_base(&ctx.dir, &job.path, &job.theirs)?;
-    if let Ok(Wrote::Done(size, mtime)) = guarded_write(&ctx.folder, &job.path, Some(&job.local_sha), &job.theirs) {
+    if let Ok(Wrote::Done(size, mtime)) = guarded_write(&ctx.folder, &state.here(&job.path), Some(&job.local_sha), &job.theirs) {
         state.files.insert(job.path.clone(), FileState { sha: job.remote.clone(), size, mtime });
     }
     report.notice(&job.path, format!("GitHub と食い違ったので GitHub の版にしました。手元の版は {} に残しました", recovered.display()));

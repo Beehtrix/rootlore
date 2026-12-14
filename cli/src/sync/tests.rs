@@ -212,6 +212,7 @@ impl World {
             obsidian: false,
             allow_public: false,
             progress: Default::default(),
+            storable: crate::local_name::storable_here,
         };
         let w = World { mock, url, root, folder, ctx };
         for (p, t) in local {
@@ -496,7 +497,7 @@ fn plan_preview_names_every_initial_case() {
         super::remote::Tree::Changed { files, .. } => files,
         super::remote::Tree::Same => panic!(),
     };
-    let actions = super::plan::plan(&BTreeMap::new(), &super::apply::local_shas(&local), &remote);
+    let actions = super::plan::plan(&BTreeMap::new(), &super::apply::local_shas(&local), &remote, &Default::default());
     let kinds: Vec<(&str, &str)> = actions
         .iter()
         .map(|a| match a {
@@ -604,7 +605,7 @@ fn a_local_delete_is_sent_and_a_github_edit_in_between_brings_the_file_back() {
         state.etag = None;
         w.ctx.dir.save(&state).unwrap();
         let local = super::scan::scan(&w.folder, &state.files, rules::Scope::default()).unwrap();
-        let actions = super::plan::plan(&state.base(), &super::apply::local_shas(&local), &state.remote);
+        let actions = super::plan::plan(&state.base(), &super::apply::local_shas(&local), &state.remote, &Default::default());
         w.set_remote("n01.md", "GitHub で直した\n");
         super::apply::apply(&mut w.ctx, &mut state, &actions, &local, rules::Scope::default()).unwrap()
     };
@@ -741,7 +742,7 @@ fn a_rename_whose_content_changes_after_planning_moves_first_then_sends_the_body
     fs::rename(w.folder.join("n00.md"), w.folder.join("新しい名前.md")).unwrap();
     let mut state = w.ctx.dir.load().unwrap();
     let local = super::scan::scan(&w.folder, &state.files, rules::Scope::default()).unwrap();
-    let actions = super::plan::plan(&state.base(), &super::apply::local_shas(&local), &state.remote);
+    let actions = super::plan::plan(&state.base(), &super::apply::local_shas(&local), &state.remote, &Default::default());
     assert!(actions.iter().any(|a| matches!(a, Action::Move { .. })), "{actions:?}");
     // 計画のあと、送る前に中身も変わった
     w.write("新しい名前.md", "本文 0\n書き足した\n");
@@ -958,7 +959,7 @@ mod daemon_runs {
         StateDir::open(w.root.join("state")).unwrap()
     }
     fn ctx(w: &World) -> crate::Result<Ctx> {
-        Ok(Ctx { api: api_for(&w.url), repo: w.ctx.repo.clone(), folder: w.folder.clone(), dir: dir(w), id: ID.into(), obsidian: false, allow_public: false, progress: Default::default() })
+        Ok(Ctx { api: api_for(&w.url), repo: w.ctx.repo.clone(), folder: w.folder.clone(), dir: dir(w), id: ID.into(), obsidian: false, allow_public: false, progress: Default::default(), storable: crate::local_name::storable_here })
     }
     fn requests(w: &World) -> usize {
         w.mock.lock().unwrap().requests
@@ -1081,4 +1082,163 @@ mod daemon_runs {
         assert_eq!(runner.run(Job::Full, Instant::now(), &c, &d, ctx(&w)), Outcome::Done);
         assert_eq!(w.remote("a.md").as_deref(), Some("BBBB\n"));
     }
+}
+
+
+/// Windows の決まりで動かす（Mac の cargo test でも、Windows では作れない名前の扱いを確かめる）
+fn windows_world(remote: &[(&str, &str)], local: &[(&str, &str)]) -> World {
+    let mut w = World::new(remote, local);
+    w.ctx.storable = crate::local_name::windows_path_ok;
+    w
+}
+
+const SPACE_DIR: &str = "プロンプト集/Codex委譲判断 /codexit スキル.md";
+const TRIMMED: &str = "プロンプト集/Codex委譲判断/codexit スキル.md";
+
+#[test]
+fn a_folder_name_ending_in_a_space_is_placed_trimmed_and_edits_go_back_to_the_original_path() {
+    let mut w = windows_world(&[(SPACE_DIR, "元\n"), ("a.md", "A\n"), ("b.md", "B\n")], &[]);
+    let r = w.sync();
+    assert_eq!(r.downloaded.len(), 3, "{r:?}");
+    assert!(r.held.is_empty(), "{r:?}");
+    assert_eq!(w.read(TRIMMED).as_deref(), Some("元\n"));
+    assert!(w.local_files().iter().all(|p| p.split('/').all(|s| !s.ends_with(' '))), "{:?}", w.local_files());
+    // 対応は状態に残る
+    let state = w.ctx.dir.load().unwrap();
+    assert_eq!(state.local_names.get(SPACE_DIR).map(String::as_str), Some(TRIMMED));
+    assert!(fs::read_to_string(w.state_json()).unwrap().contains("local_names"));
+    // 何も変えなければ、何もしない
+    let r = w.sync();
+    assert!(r.uploaded.is_empty() && r.downloaded.is_empty() && r.moved.is_empty() && r.deleted.is_empty(), "{r:?}");
+    // 手元の編集は、GitHub の元のパスに送る（手元の名前のパスは作らない）
+    w.write(TRIMMED, "手元で直した\n");
+    let r = w.sync();
+    assert_eq!(r.uploaded, [SPACE_DIR], "{r:?}");
+    assert_eq!(w.remote(SPACE_DIR).as_deref(), Some("手元で直した\n"));
+    assert_eq!(w.remote(TRIMMED), None);
+    // GitHub の編集は、手元の名前に取り込む
+    w.set_remote(SPACE_DIR, "GitHub で直した\n");
+    let r = w.sync();
+    assert_eq!(r.downloaded, [SPACE_DIR], "{r:?}");
+    assert_eq!(w.read(TRIMMED).as_deref(), Some("GitHub で直した\n"));
+    // 両方で直して食い違ったら、写しは手元の名前の隣と、GitHub の元のフォルダに置く。次の周回で増えも消えもしない
+    w.write(TRIMMED, "手元\n");
+    w.set_remote(SPACE_DIR, "GitHub\n");
+    let r = w.sync();
+    assert_eq!(r.conflicts.len(), 1, "{r:?}");
+    let (note, copy, _) = &r.conflicts[0];
+    assert_eq!(note, TRIMMED);
+    assert!(copy.starts_with("プロンプト集/Codex委譲判断/codexit スキル.conflicted-"), "{copy}");
+    assert_eq!(w.read(TRIMMED).as_deref(), Some("GitHub\n"));
+    assert!(w.read(copy).is_some());
+    let remote_copy = w.remote_paths().into_iter().find(|p| p.contains(".conflicted-")).unwrap();
+    assert!(remote_copy.starts_with("プロンプト集/Codex委譲判断 /"), "{remote_copy}");
+    let before = w.remote_paths();
+    let r = w.sync();
+    assert!(r.uploaded.is_empty() && r.deleted.is_empty() && r.conflicts.is_empty() && r.moved.is_empty(), "{r:?}");
+    assert_eq!(w.remote_paths(), before);
+    // 写しを消すと、GitHub の写しを消す
+    w.remove(copy);
+    let r = w.sync();
+    assert_eq!(r.deleted, [remote_copy], "{r:?}");
+    assert!(w.remote(SPACE_DIR).is_some());
+}
+
+#[test]
+fn deleting_or_renaming_a_trimmed_file_touches_only_its_original_github_path() {
+    let mut w = windows_world(&[(SPACE_DIR, "元\n"), ("x/one.md", "1\n"), ("a.md", "A\n"), ("b.md", "B\n")], &[]);
+    w.sync();
+    // GitHub に、手元の名前と同じパスがあとからできた。そちらは保留にして、手元のファイルの持ち主は変えない
+    w.set_remote(TRIMMED, "同じ名前の別のノート\n");
+    let r = w.sync();
+    assert_eq!(r.held.iter().map(|h| (h.path.as_str(), h.kind.as_deref())).collect::<Vec<_>>(), [(TRIMMED, Some("taken"))], "{r:?}");
+    assert!(r.held[0].reason.contains("GitHub で名前を変えると同期します"), "{r:?}");
+    assert_eq!(w.read(TRIMMED).as_deref(), Some("元\n"));
+    // 手元で消すと、GitHub の元のパスだけを消す
+    w.remove(TRIMMED);
+    let r = w.sync();
+    assert_eq!(r.deleted, [SPACE_DIR], "{r:?}");
+    assert_eq!(w.remote(SPACE_DIR), None);
+    assert_eq!(w.remote(TRIMMED).as_deref(), Some("同じ名前の別のノート\n"));
+    // 元のパスが消えたので、同じ名前のノートを取り込む（対応も外れる）
+    let r = w.sync();
+    assert_eq!(r.downloaded, [TRIMMED], "{r:?}");
+    assert!(w.ctx.dir.load().unwrap().local_names.is_empty());
+
+    // 名前の変更は、GitHub の元のパスからの移動になる
+    let mut w = windows_world(&[("メモ. /a.md", "A\n"), ("b.md", "B\n"), ("c.md", "C\n")], &[]);
+    w.sync();
+    assert_eq!(w.read("メモ/a.md").as_deref(), Some("A\n"));
+    fs::rename(w.folder.join("メモ/a.md"), w.folder.join("メモ/改名.md")).unwrap();
+    let r = w.sync();
+    assert_eq!(r.moved, [("メモ. /a.md".to_string(), "メモ/改名.md".to_string())], "{r:?}");
+    assert!(r.deleted.is_empty() && r.uploaded.is_empty(), "{r:?}");
+    assert_eq!(w.remote_paths(), ["b.md", "c.md", "メモ/改名.md"]);
+    let r = w.sync();
+    assert!(r.moved.is_empty() && r.uploaded.is_empty() && r.downloaded.is_empty() && r.deleted.is_empty(), "{r:?}");
+    assert!(w.ctx.dir.load().unwrap().local_names.is_empty());
+}
+
+#[test]
+fn github_deleting_the_original_trashes_the_trimmed_file() {
+    let mut w = windows_world(&[(SPACE_DIR, "元\n"), ("a.md", "A\n"), ("b.md", "B\n")], &[]);
+    w.sync();
+    w.mock.lock().unwrap().files.remove(SPACE_DIR);
+    w.mock.lock().unwrap().version += 1;
+    let r = w.sync();
+    assert_eq!(r.trashed, [SPACE_DIR], "{r:?}");
+    assert_eq!(w.read(TRIMMED), None);
+    assert!(w.root.join("state/trash").exists());
+    w.sync();
+    assert!(w.ctx.dir.load().unwrap().local_names.is_empty());
+}
+
+#[test]
+fn trimmed_names_that_clash_and_other_unusable_names_are_held_with_a_reason() {
+    let mut w = windows_world(&[("A /x.md", "1\n"), ("A/x.md", "2\n"), ("B. /y.md", "3\n"), ("B /y.md", "4\n"), ("what?.md", "5\n"), ("CON.md", "6\n"), ("ok.md", "7\n")], &[]);
+    let r = w.sync();
+    let mut held: Vec<(&str, Option<&str>)> = r.held.iter().map(|h| (h.path.as_str(), h.kind.as_deref())).collect();
+    held.sort();
+    assert_eq!(held, [("A /x.md", Some("taken")), ("B /y.md", Some("taken")), ("B. /y.md", Some("taken")), ("CON.md", Some("name")), ("what?.md", Some("name"))], "{r:?}");
+    assert!(r.held.iter().all(|h| h.reason.ends_with("GitHub で名前を変えると同期します")), "{r:?}");
+    assert!(r.held.iter().any(|h| h.reason.contains("「A/x.md」")), "{r:?}");
+    assert_eq!(w.local_files(), ["A/x.md", "ok.md"]);
+    assert_eq!(w.read("A/x.md").as_deref(), Some("2\n"));
+    // 保留は状態に残り、status.json にも名前の保留として出る
+    let state = w.ctx.dir.load().unwrap();
+    assert_eq!(state.held.len(), 5);
+    assert_eq!(super::status::held_names(&state.held).len(), 5);
+    // 次の周回も、何も消さず、何も送らない
+    let r = w.sync();
+    assert!(r.uploaded.is_empty() && r.deleted.is_empty() && r.moved.is_empty() && r.trashed.is_empty(), "{r:?}");
+    assert_eq!(w.mock.lock().unwrap().deletes, 0);
+}
+
+#[test]
+fn an_old_state_file_without_local_names_still_loads() {
+    let w = World::new(&[], &[]);
+    fs::write(
+        w.state_json(),
+        r#"{"files":{"a.md":{"sha":"x"}},"etag":null,"remote":{},"held":[{"path":"Folder /a.md","reason":"Windows では作れない名前を含むので、そろえていません"}],"notices":[],"rules":3}"#,
+    )
+    .unwrap();
+    let state = w.ctx.dir.load().unwrap();
+    assert!(state.local_names.is_empty());
+    assert_eq!(state.held[0].kind, None);
+    assert_eq!(state.files["a.md"].sha, "x");
+    // 対応がなければ書き出さない（前の版の CLI と同じ形のまま）
+    w.ctx.dir.save(&state).unwrap();
+    assert!(!fs::read_to_string(w.state_json()).unwrap().contains("local_names"));
+}
+
+/// Mac と Linux では、末尾に空白があるフォルダもそのままの名前で置く（これまでどおり）
+#[cfg(not(windows))]
+#[test]
+fn on_mac_rules_names_are_kept_as_they_are() {
+    let mut w = World::new(&[(SPACE_DIR, "元\n")], &[]);
+    w.ctx.storable = |_| true;
+    let r = w.sync();
+    assert_eq!(r.downloaded, [SPACE_DIR], "{r:?}");
+    assert_eq!(w.read(SPACE_DIR).as_deref(), Some("元\n"));
+    assert!(w.ctx.dir.load().unwrap().local_names.is_empty());
 }

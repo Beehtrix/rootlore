@@ -5,6 +5,9 @@ import { t } from "./vault_web_i18n.ts";
 
 export type SyncConflict = { note: string; copy: string };
 
+/** 名前のせいで同期していないファイル（cli/src/sync/status.rs の HeldName）。kind は name / taken / case */
+export type SyncHeldName = { path: string; kind: string };
+
 /** status.json（cli/src/sync/status.rs）のうち、本体が返すもの */
 export type SyncStatus = {
   updatedAt?: number | null;
@@ -12,6 +15,8 @@ export type SyncStatus = {
   lastPushAt?: number | null;
   pending?: number | null;
   conflicts: SyncConflict[];
+  /** 前の版の CLI は書かない */
+  held?: SyncHeldName[];
   stopReason?: string | null;
   lastError?: string | null;
 };
@@ -182,6 +187,20 @@ export function daemonLabel(o: Pick<SyncOverview, "daemon" | "status">): { text:
   if (o.daemon === "stopped") return { text: t("停止中", "Stopped"), tone: "off" };
   if (o.status?.stopReason) return { text: t("同期を止めています", "Sync on hold"), tone: "warn" };
   return { text: t("動作中", "Running"), tone: "ok" };
+}
+
+/** 名前のせいで同期していないファイルの、1件ごとの理由（次にすることは一覧の説明に1回だけ書く） */
+export function heldNameReason(kind: string): string {
+  switch (kind) {
+    case "name":
+      return t("このパソコンでは使えない文字か名前を含む", "Has a character or name this computer can't use");
+    case "taken":
+      return t("このパソコンでは、ほかのファイルと名前が重なる", "Overlaps another file's name on this computer");
+    case "case":
+      return t("ほかのファイルと大文字・小文字だけが違う", "Differs from another file only in capitalization");
+    default:
+      return t("このパソコンでは使えない名前", "Name can't be used on this computer");
+  }
 }
 
 /** 同期を止めている理由（cli/src/sync/status.rs の stop_reason）を、何をすればよいかと一緒に */
