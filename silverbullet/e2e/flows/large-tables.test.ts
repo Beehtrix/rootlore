@@ -30,8 +30,30 @@ test("scrolling past large markdown tables keeps a stable position", async ({
   let largestStep = 0;
   for (let i = 0; i < 120; i++) {
     await page.mouse.wheel(0, 300);
-    await page.waitForTimeout(75);
-    const current = await scroller.evaluate((element) => element.scrollTop);
+    // Wait until the scroll and any height correction have settled: the
+    // position must stay the same for three animation frames in a row. If it
+    // never settles, read it after 1s so the step assertion below reports the
+    // jump instead of the test timing out.
+    const current = await scroller.evaluate(
+      (element) =>
+        new Promise<number>((resolve) => {
+          const started = performance.now();
+          let last = element.scrollTop;
+          let stableFrames = 0;
+          const check = () =>
+            requestAnimationFrame(() => {
+              if (element.scrollTop === last) stableFrames++;
+              else {
+                last = element.scrollTop;
+                stableFrames = 0;
+              }
+              if (stableFrames >= 3 || performance.now() - started > 1_000)
+                resolve(element.scrollTop);
+              else check();
+            });
+          check();
+        }),
+    );
     largestStep = Math.max(largestStep, Math.abs(current - previous));
     previous = current;
   }

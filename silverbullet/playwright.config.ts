@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { e2eReporters, e2eWorkers } from "./playwright.shared.ts";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -6,18 +7,16 @@ export default defineConfig({
   testMatch: ["**/flows/**/*.test.ts", "**/safety/**/*.test.ts"],
   timeout: 60_000,
   expect: { timeout: 30_000 },
-  fullyParallel: false,
-  // Tests are fully isolated (unique temp space dir + dynamic port each), so
-  // they run in parallel across workers. "50%" leaves a core per worker for
-  // that worker's spawned server process; on CI it adapts to the runner size.
-  workers: process.env.CI ? "50%" : 1,
+  // Every test gets its own temp space dir, free port and server process
+  // (e2e/fixtures/core.ts), so tests run in parallel, also within a file.
+  // git.test.ts shares one server through beforeAll, but has a single test.
+  // On CI "50%" leaves a core per worker for that worker's server process.
+  fullyParallel: true,
+  workers: e2eWorkers(),
   // Browsers occasionally crash at the process level in CI (notably a chromium
   // renderer SEGV); retry there so a stray crash doesn't fail the whole gate.
   retries: process.env.CI ? 2 : 0,
-  reporter: [
-    ["list"],
-    ["json", { outputFile: "test-results/e2e-results.json" }],
-  ],
+  reporter: e2eReporters("e2e"),
   use: {
     ...devices["Desktop Chrome"],
     screenshot: "only-on-failure",
