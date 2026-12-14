@@ -481,6 +481,8 @@ test("同意の画面は、アプリが名乗った名前をそのまま HTML �
   // 既定は読み書き。「読み取りだけ」を選ぶ欄がある
   expect(html).toContain("read and write your notes");
   expect(html).toContain('<input type="checkbox" name="readonly" value="yes">');
+  // 「読み取りだけ」は、閉じた「詳細設定」の中に置く（open は付けない）
+  expect(html).toMatch(/<details class="advanced"><summary>Advanced settings<\/summary><label[^>]*><input type="checkbox" name="readonly"/);
   expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
   const handle = await consentHandle(res);
 
