@@ -145,9 +145,12 @@ export const test = base.extend<SBFixtures>({
       provisionAdmin,
     },
     use,
+    testInfo,
   ) => {
     const spaceDir = await mkdtemp(join(tmpdir(), "sb-e2e-"));
     let proc: ChildProcess | undefined;
+    let serverOutput = "";
+    let outputClosed: Promise<void> = Promise.resolve();
     let stopping: Promise<void> | undefined;
     const stop = () => {
       if (stopping) return stopping;
@@ -187,7 +190,8 @@ export const test = base.extend<SBFixtures>({
         singleSpace: provisionAdmin ? false : singleSpace,
         env: serverEnv,
       });
-      let serverOutput = "";
+      const spawned = proc;
+      outputClosed = new Promise((resolve) => spawned.once("close", resolve));
       proc.stdout?.on("data", (data: Buffer) => {
         serverOutput += data.toString();
       });
@@ -211,6 +215,21 @@ export const test = base.extend<SBFixtures>({
     } finally {
       await stop();
       await rm(spaceDir, { recursive: true, force: true });
+      // Keep the server log only when the test failed, next to its trace.
+      // "exit" can fire before the last output is read, so wait (briefly)
+      // for the pipes to close; a crash message is often that last line.
+      if (testInfo.status !== testInfo.expectedStatus) {
+        await Promise.race([
+          outputClosed,
+          new Promise((resolve) => setTimeout(resolve, 2_000)),
+        ]);
+      }
+      if (testInfo.status !== testInfo.expectedStatus && serverOutput) {
+        await testInfo.attach("server-log", {
+          body: serverOutput,
+          contentType: "text/plain",
+        });
+      }
     }
   },
 

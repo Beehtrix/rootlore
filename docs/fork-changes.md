@@ -125,6 +125,7 @@ The maintainers keep a more detailed line-by-line ledger outside the repository.
 - `silverbullet/package.json`: adds Mermaid (pinned). The client imports it as a lazy chunk from the app's own origin, under the existing CSP; the Service Worker precaches the split chunks for offline use.
 - `worker/index.ts`: provides `/.config`, `/.ping`, `/.logout`, `/.auth/profile`, `/.auth/avatar`, and pre-Service-Worker `/.fs/Library/Std/*`; disables space styles and plugs.
 - `scripts/build.mjs`: fills `index.html`, builds `.client/manifest.json` (no `share_target` yet), `version.json` (from `GITHUB_SHA`), `_base_fs/manifest.json` (only `Library/Std/`), and `dist/_headers` (CSP with hashed inline scripts).
+- `playwright.config.ts`, `playwright.browser.config.ts`, `playwright.oidc.config.ts` (shared settings in the added `playwright.shared.ts`), `e2e/fixtures/core.ts`, `e2e/flows/large-tables.test.ts`: the e2e and browser-tests suites run fully parallel with 2 local workers by default (`E2E_WORKERS` overrides; CI keeps `50%`; OIDC stays serial). Every suite writes an HTML report to `playwright-report/<suite>`, and a failed e2e test also gets its server log. The large-tables test waits for the scroll position to settle instead of a fixed 75 ms per step.
 
 ## Edit log
 

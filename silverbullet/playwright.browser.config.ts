@@ -1,16 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
+import { e2eReporters, e2eWorkers } from "./playwright.shared.ts";
 
 export default defineConfig({
   testDir: "./browser-tests",
   timeout: 30_000,
   expect: { timeout: 5_000 },
-  workers: process.env.CI ? "50%" : 1,
+  // Each test mocks the server with page.route on its own page.
+  fullyParallel: true,
+  workers: e2eWorkers(),
   retries: 0,
   outputDir: "test-results/browser",
-  reporter: [
-    ["list"],
-    ["json", { outputFile: "test-results/browser-results.json" }],
-  ],
+  reporter: e2eReporters("browser"),
   use: {
     ...devices["Desktop Chrome"],
     serviceWorkers: "block",
