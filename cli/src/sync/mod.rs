@@ -12,6 +12,7 @@ mod config;
 mod daemon;
 mod launchd;
 mod plan;
+mod progress;
 mod remote;
 mod rules;
 mod scan;
@@ -31,6 +32,7 @@ use serde_json::json;
 use apply::{local_shas, Ctx, Report};
 use config::SyncConfig;
 use plan::{plan, settle_deletes, Action, Decision, Shas};
+use progress::Progress;
 use remote::Tree;
 use rules::{sync_rule, Scope};
 use state::{StateDir, SyncState, RULES_VERSION};
@@ -53,12 +55,14 @@ pub fn run(args: &[String]) -> Result<()> {
     match words.as_slice() {
         ["init", rest @ ..] => {
             let mut folder = None;
-            let (mut dry_run, mut force, mut json_out) = (false, false, false);
+            let (mut dry_run, mut force, mut json_out, mut progress_json) = (false, false, false, false);
             for w in rest {
                 match *w {
                     "--dry-run" => dry_run = true,
                     "--force" => force = true,
                     "--json" => json_out = true,
+                    // デスクトップアプリが、取り込みの進み具合を画面に出すために付ける（progress.rs）
+                    "--progress-json" => progress_json = true,
                     other if other.starts_with('-') => return Err(format!("知らないオプションです: {other}（rootlore help）")),
                     other if folder.is_none() => folder = Some(other),
                     other => return Err(format!("フォルダは1つだけ付けてください: {other}")),
@@ -67,7 +71,8 @@ pub fn run(args: &[String]) -> Result<()> {
             if json_out && !dry_run {
                 return Err("--json は --dry-run と一緒に使ってください".into());
             }
-            init(Path::new(folder.ok_or("同期するフォルダを付けてください: rootlore sync init ~/Documents/Vault")?), dry_run, force, json_out)
+            let progress = if progress_json { Progress::json_lines() } else { Progress::default() };
+            init(Path::new(folder.ok_or("同期するフォルダを付けてください: rootlore sync init ~/Documents/Vault")?), dry_run, force, json_out, progress)
         }
         ["once"] => once(),
         ["run"] => daemon::run(),
@@ -208,10 +213,11 @@ fn context(config: &SyncConfig, dir: StateDir) -> Result<Ctx> {
         id: config.id.clone(),
         obsidian: config.obsidian,
         allow_public: config.allow_public,
+        progress: Progress::default(),
     })
 }
 
-fn init(folder: &Path, dry_run: bool, force: bool, json_out: bool) -> Result<()> {
+fn init(folder: &Path, dry_run: bool, force: bool, json_out: bool, progress: Progress) -> Result<()> {
     let folder = std::path::absolute(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     if folder.exists() && !folder.is_dir() {
         return Err(format!("フォルダではありません: {}", folder.display()));
@@ -288,7 +294,7 @@ fn init(folder: &Path, dry_run: bool, force: bool, json_out: bool) -> Result<()>
     let _lock = Lock::take(dir.lock_path(), Duration::from_secs(10))?;
     config::save(&config)?;
     config::write_marker(&config)?;
-    let mut ctx = Ctx { api, repo, folder, dir, id, obsidian: false, allow_public: false };
+    let mut ctx = Ctx { api, repo, folder, dir, id, obsidian: false, allow_public: false, progress };
     let report = cycle(&mut ctx)?;
     print_report(&report);
     Ok(())

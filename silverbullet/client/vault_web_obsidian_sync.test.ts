@@ -8,6 +8,7 @@ import {
   openResultText,
   parsePreview,
   previewRows,
+  startProgressView,
   stopReasonText,
   type SyncOverview,
   syncScreen,
@@ -125,3 +126,17 @@ test("比べ終えて Obsidian Sync を切断したときだけ始められる",
   expect(canStart(checked, "/Users/me/Other", true)).toBe(false);
 });
 
+test("同期を始める途中の表示: 件数が届くまでは割合を出さず、届いたら N / M 件と割合", () => {
+  expect(startProgressView(null, null)).toBeNull();
+  expect(startProgressView("preview", { done: 1, total: 2 })).toBeNull();
+  // CLI がまだ数えていない（走査中）、書くものがない、形が違う、は割合なし
+  for (const p of [null, { done: 0, total: 0 }, { done: 3, total: 2 }, { done: -1, total: 2 }, { done: 0.5, total: 2 }]) {
+    expect(startProgressView("init", p)).toEqual({ label: "ノートを取り込み中…", count: null, percent: null });
+  }
+  expect(startProgressView("init", { done: 0, total: 340 })).toEqual({ label: "ノートを取り込み中…", count: "0 / 340 件（0%）", percent: 0 });
+  // 終わる前に 100% にしない（切り捨て）
+  expect(startProgressView("init", { done: 339, total: 340 })?.percent).toBe(99);
+  expect(startProgressView("init", { done: 340, total: 340 })?.count).toBe("340 / 340 件（100%）");
+  // 次の段階も同じ表示のまま、割合なしで続く
+  expect(startProgressView("install", { done: 340, total: 340 })).toEqual({ label: "自動起動を登録中…", count: null, percent: null });
+});

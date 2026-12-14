@@ -2173,6 +2173,78 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 }
 
+// 「同期を始める」の途中の様子（StartProgress）。件数が分かれば割合の帯、分からない間は左から右へ流れる帯。
+// 動きを減らす設定では、流れる帯を出さずに文言だけにする（割合の帯は動かないので残す）
+.vw-sync-progress {
+  max-width: 420px;
+
+  &[data-active] {
+    margin-top: 12px;
+  }
+}
+
+.vw-sync-progress-bar {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(var(--vw-accent-rgb, 127, 109, 242), 0.18);
+
+  > span {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ui-accent-color);
+    transition: width 0.3s ease;
+  }
+
+  &[data-indeterminate] > span {
+    position: absolute;
+    top: 0;
+    width: 35%;
+    transition: none;
+    animation: vw-sync-progress-flow 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes vw-sync-progress-flow {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.vw-sync-progress-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  color: var(--subtle-color);
+  font-size: 13px;
+
+  [data-active] > & {
+    margin-top: 6px;
+  }
+}
+
+.vw-sync-progress-count {
+  color: var(--root-color);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vw-sync-progress-bar[data-indeterminate] {
+    display: none;
+  }
+
+  .vw-sync-progress-bar > span {
+    transition: none;
+  }
+}
+
 .vw-sync-message,
 .vw-sync-error {
   margin-top: 12px;

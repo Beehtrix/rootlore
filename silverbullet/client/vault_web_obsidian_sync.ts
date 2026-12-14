@@ -44,6 +44,35 @@ export type SyncAction =
 
 export type SyncActionResult = { ok: boolean; code: number | null; output: string; timedOut: boolean };
 
+/** 初回の取り込みの進み具合（本体の sync_progress。CLI の rootlore sync init --progress-json が数える）。total は書く必要のあるファイルの数 */
+export type SyncProgress = { done: number; total: number };
+
+export type StartProgressView = {
+  /** 今の段階（読み上げにも使う） */
+  label: string;
+  /** 件数と割合。分からない間は null */
+  count: string | null;
+  /** 0〜100。分からない間は null（動き続ける帯を出す） */
+  percent: number | null;
+};
+
+/** 「同期を始める」の途中の表示。取り込み（init）と自動起動の登録（install）の間だけ。数えた件数が届くまでは割合を出さない */
+export function startProgressView(busy: SyncAction | null, progress: SyncProgress | null): StartProgressView | null {
+  if (busy === "install") return { label: t("自動起動を登録中…", "Turning on background sync…"), count: null, percent: null };
+  if (busy !== "init") return null;
+  const label = t("ノートを取り込み中…", "Downloading notes…");
+  const known = progress !== null && Number.isInteger(progress.done) && Number.isInteger(progress.total) &&
+    progress.total > 0 && progress.done >= 0 && progress.done <= progress.total;
+  if (!known) return { label, count: null, percent: null };
+  const { done, total } = progress;
+  const percent = Math.floor((done * 100) / total);
+  return {
+    label,
+    count: t(`${done} / ${total} 件（${percent}%）`, `${done} of ${total} ${total === 1 ? "file" : "files"} (${percent}%)`),
+    percent,
+  };
+}
+
 /** rootlore sync init <フォルダ> --dry-run --json の結果（cli/src/sync/mod.rs の Preview::json） */
 export type SyncPreview = {
   folder: string;
@@ -307,6 +336,8 @@ export const syncNative = {
       if (String(e) === "busy") return "busy";
       throw e;
     }),
+  /** init の途中の進み具合。CLI がまだ数えていない間と、init の外では null */
+  progress: () => invoke<SyncProgress | null>("sync_progress"),
   openInObsidian: (note?: string) => invoke<OpenResult>("sync_open_in_obsidian", { note: note ?? null }),
   revealFolder: () => invoke<boolean>("sync_reveal_folder"),
 };

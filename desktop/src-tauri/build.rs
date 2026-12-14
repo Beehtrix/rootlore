@@ -9,6 +9,7 @@ fn main() {
             "sync_overview",
             "sync_pick_folder",
             "sync_action",
+            "sync_progress",
             "sync_open_in_obsidian",
             "sync_reveal_folder",
         ])),
