@@ -91,7 +91,12 @@ try {
         $installers = @(Get-Process -Name 'Rootlore-*-installer' -ErrorAction SilentlyContinue)
     } until ($installers.Count -eq 0 -or (Get-Date) -ge $deadline)
     if ($installers.Count -ne 0) { throw 'The update installer did not finish within 90 seconds' }
-    $installedHash = if (Test-Path $installedApp) { (Get-FileHash $installedApp).Hash }
+    # Another process (for example antivirus) may still hold the new file for a moment, so retry the read briefly.
+    $installedHash = $null
+    for ($attempt = 0; $attempt -lt 5 -and !$installedHash; $attempt++) {
+        if ($attempt) { Start-Sleep -Seconds 1 }
+        $installedHash = if (Test-Path $installedApp) { (Get-FileHash $installedApp -ErrorAction SilentlyContinue).Hash }
+    }
     if ($installedHash -ne $expectedHash) {
         if (Test-Path $installedApp) { (Get-Item $installedApp).VersionInfo | Select-Object FileVersion, ProductVersion }
         Get-ChildItem $env:TEMP -Directory -Filter '*-updater-*' | Select-Object Name
