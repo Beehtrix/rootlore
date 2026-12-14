@@ -22,6 +22,9 @@ import {
   type SyncAction,
   type SyncActionResult,
   type SyncOverview,
+  type SyncProgress,
+  type StartProgressView,
+  startProgressView,
   stopReasonText,
   syncNative,
   syncScreen,
@@ -30,6 +33,8 @@ import { Choices } from "./vault_web_dialogs.tsx";
 
 /** 開いている間、status.json を読み直す間隔 */
 const REFRESH_MS = 5000;
+/** 取り込み中に、進み具合を読み直す間隔 */
+const PROGRESS_MS = 500;
 
 /** preview は初回の「比べる」の失敗（初回の画面では、その手順の中に出す） */
 type Message = { text: string; detail?: string; login?: boolean; preview?: boolean };
@@ -56,6 +61,33 @@ function useRepoPrivate(client: Client, repo: string | null): boolean | undefine
   return same ? repoPrivate : undefined;
 }
 
+/** 取り込み（init）の間だけ、本体から進み具合を読み直す。それ以外は null */
+function useInitProgress(client: Client, busy: SyncAction | null): SyncProgress | null {
+  const [progress, setProgress] = useState<SyncProgress | null>(null);
+  useEffect(() => {
+    if (busy !== "init") return;
+    let stopped = false;
+    let reported = false;
+    const read = () =>
+      syncNative.progress().then(
+        (p) => !stopped && setProgress(p),
+        (e) => {
+          // 読めなくても取り込みは続く（割合を出さず、動き続ける帯のまま）。知らせるのは最初の1回だけ
+          if (!reported) client.reportError(e, "obsidian sync progress");
+          reported = true;
+        },
+      );
+    void read();
+    const timer = setInterval(() => void read(), PROGRESS_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      setProgress(null);
+    };
+  }, [busy]);
+  return progress;
+}
+
 export function ObsidianSyncSection({ client }: { client: Client }) {
   const [overview, setOverview] = useState<SyncOverview | null | "error">(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -69,6 +101,7 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
   const [syncOff, setSyncOff] = useState(false);
   const loaded = overview && overview !== "error" ? overview : null;
   const repoPrivate = useRepoPrivate(client, loaded?.repo ?? null);
+  const progress = useInitProgress(client, busy);
 
   const refresh = () =>
     syncNative.overview().then(setOverview, (e) => {
@@ -191,6 +224,7 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
         <SetupView
           folder={picked ?? loaded.defaultFolder}
           busy={busy}
+          progress={progress}
           checked={checked}
           checkMessage={inSetupStep ? messageView : null}
           syncOff={syncOff}
@@ -218,9 +252,10 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
   );
 }
 
-function SetupView({ folder, busy, checked, checkMessage, syncOff, onSyncOff, onCheck, onPick, onStart }: {
+function SetupView({ folder, busy, progress, checked, checkMessage, syncOff, onSyncOff, onCheck, onPick, onStart }: {
   folder: string;
   busy: SyncAction | null;
+  progress: SyncProgress | null;
   checked: CheckedPreview | null;
   /** 「比べる」が失敗したときの知らせ（ログインのボタンを含む） */
   checkMessage: ComponentChildren;
@@ -231,6 +266,7 @@ function SetupView({ folder, busy, checked, checkMessage, syncOff, onSyncOff, on
   onStart: () => void;
 }) {
   const preview = checked?.folder === folder ? checked.preview : null;
+  const starting = startProgressView(busy, progress);
   return (
     <ol className="vw-sync-steps">
       <li>
@@ -295,10 +331,38 @@ function SetupView({ folder, busy, checked, checkMessage, syncOff, onSyncOff, on
       </li>
       <li>
         <Button variant="primary" disabled={busy !== null || !canStart(checked, folder, syncOff)} onClick={onStart}>
-          {busy === "init" ? t("ノートを取り込み中…", "Downloading notes…") : busy === "install" ? t("自動起動を登録中…", "Turning on background sync…") : t("同期を始める", "Start syncing")}
+          {t("同期を始める", "Start syncing")}
         </Button>
+        <StartProgress view={starting} />
       </li>
     </ol>
+  );
+}
+
+/** 「同期を始める」の途中の様子。読み上げの欄はいつも置いておき（中身が変わったときに読まれるように）、段階の名前だけを入れる。
+ * 件数は読み上げの欄の外に出し、帯（progressbar）からも読めるようにする。帯は段階が変わっても同じ要素のまま */
+function StartProgress({ view }: { view: StartProgressView | null }) {
+  return (
+    <div className="vw-sync-progress" data-active={view ? "" : undefined}>
+      {view && (
+        <div
+          className="vw-sync-progress-bar"
+          role="progressbar"
+          aria-label={t("進み具合", "Progress")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={view.percent ?? undefined}
+          aria-valuetext={view.count ?? view.label}
+          data-indeterminate={view.percent === null ? "" : undefined}
+        >
+          <span style={view.percent === null ? undefined : { width: `${view.percent}%` }} />
+        </div>
+      )}
+      <p className="vw-sync-progress-text">
+        <span role="status" aria-live="polite">{view?.label ?? ""}</span>
+        {view?.count && <span className="vw-sync-progress-count">{view.count}</span>}
+      </p>
+    </div>
   );
 }
 

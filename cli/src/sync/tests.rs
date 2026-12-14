@@ -211,6 +211,7 @@ impl World {
             id: ID.into(),
             obsidian: false,
             allow_public: false,
+            progress: Default::default(),
         };
         let w = World { mock, url, root, folder, ctx };
         for (p, t) in local {
@@ -560,6 +561,31 @@ fn many(n: usize) -> Vec<(String, String)> {
 fn world_with(files: &[(String, String)]) -> World {
     let refs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     World::new(&refs, &[])
+}
+
+#[test]
+fn first_sync_progress_counts_every_file_to_write_and_ends_at_the_total() {
+    // GitHub のみ 250（取り込みは 100 件ずつ）、手元のみ 120（送るのは 100 件ずつ）、食い違い 1、一致 1
+    let remote: Vec<(String, String)> = (0..250).map(|i| (format!("g/{i:03}.md"), format!("G {i}\n"))).collect();
+    let local: Vec<(String, String)> = (0..120).map(|i| (format!("l/{i:03}.md"), format!("L {i}\n"))).collect();
+    let mut r: Vec<(&str, &str)> = remote.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    let mut l: Vec<(&str, &str)> = local.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    r.extend([("same.md", "S\n"), ("diff.md", "G\n")]);
+    l.extend([("same.md", "S\n"), ("diff.md", "L\n")]);
+    let mut w = World::new(&r, &l);
+    let seen = Arc::new(Mutex::new(vec![]));
+    let sink = seen.clone();
+    w.ctx.progress = super::progress::Progress::to(Box::new(move |done, total| sink.lock().unwrap().push((done, total))));
+    let report = w.sync();
+    assert_eq!((report.downloaded.len(), report.uploaded.len(), report.conflicts.len()), (250, 120, 1), "{report:?}");
+    let seen = seen.lock().unwrap().clone();
+    // 件数は dry-run の「GitHub のみ」「手元のみ」「食い違い」の合計
+    assert!(seen.iter().all(|&(_, total)| total == 250 + 120 + 1), "{seen:?}");
+    assert_eq!(seen.first(), Some(&(0, 371)));
+    assert_eq!(seen.last(), Some(&(371, 371)));
+    assert!(seen.windows(2).all(|p| p[0].0 < p[1].0), "{seen:?}");
+    // 途中の進み具合も出ている（取り込みの3回と送る2回）
+    assert!(seen.len() >= 6, "{seen:?}");
 }
 
 #[test]
@@ -932,7 +958,7 @@ mod daemon_runs {
         StateDir::open(w.root.join("state")).unwrap()
     }
     fn ctx(w: &World) -> crate::Result<Ctx> {
-        Ok(Ctx { api: api_for(&w.url), repo: w.ctx.repo.clone(), folder: w.folder.clone(), dir: dir(w), id: ID.into(), obsidian: false, allow_public: false })
+        Ok(Ctx { api: api_for(&w.url), repo: w.ctx.repo.clone(), folder: w.folder.clone(), dir: dir(w), id: ID.into(), obsidian: false, allow_public: false, progress: Default::default() })
     }
     fn requests(w: &World) -> usize {
         w.mock.lock().unwrap().requests

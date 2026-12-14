@@ -625,6 +625,7 @@ fn main() {
             obsidian_sync::sync_overview,
             obsidian_sync::sync_pick_folder,
             obsidian_sync::sync_action,
+            obsidian_sync::sync_progress,
             obsidian_sync::sync_open_in_obsidian,
             obsidian_sync::sync_reveal_folder
         ])

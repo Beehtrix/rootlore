@@ -6,7 +6,7 @@
 //! Windows では、CLI を窓なし（CREATE_NO_WINDOW）で動かし、自動起動の登録は HKCU の Run の値で確かめる（cli/src/sync/windows_run.rs）。
 //! ログには段階と操作の名前と終了コードだけを残し、パスや CLI の出力は残さない。
 use std::fs::{File, TryLockError};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -214,7 +214,8 @@ pub fn cli_args(action: &str, folder: Option<&Path>) -> Result<Vec<String>, Stri
         "obsidian-off" => &["sync", "config", "--obsidian", "off"],
         "init" => {
             let folder = folder.filter(|f| f.is_absolute()).ok_or("folder")?;
-            return Ok(vec!["sync".into(), "init".into(), folder.to_string_lossy().into_owned()]);
+            // --progress-json: 取り込みの進み具合を1行ずつ JSON で出させ、画面に出す（run_cli_with が読む）
+            return Ok(vec!["sync".into(), "init".into(), folder.to_string_lossy().into_owned(), "--progress-json".into()]);
         }
         // 初回の画面で、始める前に何がどうなるかを見せる（何も変えない）
         "preview" => {
@@ -257,8 +258,34 @@ fn tail(text: &str, limit: usize) -> String {
     text.chars().skip(count - limit).collect()
 }
 
+/// 初回の取り込みの進み具合（cli/src/sync/progress.rs）。total は書く必要のあるファイルの数
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+pub struct Progress {
+    pub done: u64,
+    pub total: u64,
+}
+
+/// CLI の1行が進み具合（{"progress":{"done":N,"total":M}}）なら、その中身
+pub fn progress_line(line: &str) -> Option<Progress> {
+    let line = line.trim();
+    if !line.starts_with("{\"progress\"") {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let p = value.get("progress")?;
+    let (done, total) = (p.get("done")?.as_u64()?, p.get("total")?.as_u64()?);
+    (done <= total).then_some(Progress { done, total })
+}
+
+type OnProgress = Box<dyn FnMut(Progress) + Send>;
+
 /// CLI を動かして待つ。止まったら timeout で終わらせる。出力は別スレッドで読む（溜まって止まらないように）
 pub fn run_cli(cli: &Path, args: &[String], timeout: Duration) -> ActionResult {
+    run_cli_with(cli, args, timeout, None)
+}
+
+/// run_cli と同じ。on_progress があれば、標準出力を1行ずつ読み、進み具合の行を渡す（その行は出力に残さない）
+pub fn run_cli_with(cli: &Path, args: &[String], timeout: Duration, on_progress: Option<OnProgress>) -> ActionResult {
     let mut command = Command::new(cli);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // Windows: アプリは窓のプログラムなので、そのままコンソールのプログラムを動かすと黒い窓が開く
@@ -279,7 +306,28 @@ pub fn run_cli(cli: &Path, args: &[String], timeout: Duration) -> ActionResult {
             text
         })
     };
-    let out = read(Box::new(child.stdout.take().expect("piped")));
+    let stdout = child.stdout.take().expect("piped");
+    let out = match on_progress {
+        None => read(Box::new(stdout)),
+        Some(mut on_progress) => std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let (mut text, mut line) = (String::new(), Vec::new());
+            loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let s = String::from_utf8_lossy(&line);
+                        match progress_line(&s) {
+                            Some(p) => on_progress(p),
+                            None => text.push_str(&s),
+                        }
+                    }
+                }
+            }
+            text
+        }),
+    };
     let err = read(Box::new(child.stderr.take().expect("piped")));
     let started = Instant::now();
     let (code, timed_out) = loop {
@@ -380,6 +428,8 @@ fn obsidian_installed_mac(home: &Path) -> bool {
 pub struct SyncUi {
     busy: Mutex<bool>,
     picked: Mutex<Option<PathBuf>>,
+    /// init の途中の進み具合（CLI がまだ数えていない間と、init の外では None）
+    progress: Mutex<Option<Progress>>,
 }
 
 fn connected_repo(app: &tauri::AppHandle) -> Option<String> {
@@ -452,7 +502,13 @@ pub async fn sync_action(app: tauri::AppHandle, action: String, folder: Option<S
                 }
                 *busy = true;
             }
-            let result = crate::guard::run("sync-cli", || run_cli(&cli, &args, timeout_for(&action)));
+            *crate::guard::lock(&ui.progress) = None;
+            let on_progress: Option<OnProgress> = (action == "init").then(|| {
+                let app = app.clone();
+                Box::new(move |p: Progress| *crate::guard::lock(&app.state::<SyncUi>().progress) = Some(p)) as OnProgress
+            });
+            let result = crate::guard::run("sync-cli", || run_cli_with(&cli, &args, timeout_for(&action), on_progress));
+            *crate::guard::lock(&ui.progress) = None;
             *crate::guard::lock(&ui.busy) = false;
             let result = result.ok_or("panic")?;
             log_stage(if result.ok { "sync-action" } else { "sync-action-failed" }, &action, result.code);
@@ -462,6 +518,12 @@ pub async fn sync_action(app: tauri::AppHandle, action: String, folder: Option<S
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// init の途中の進み具合。画面が取り込み中に読み直す（イベントでなく読み直しにして、画面から呼べる命令を増やすだけで済ませる）
+#[tauri::command]
+pub fn sync_progress(ui: tauri::State<'_, SyncUi>) -> Option<Progress> {
+    *crate::guard::lock(&ui.progress)
 }
 
 /// 同期フォルダ（note があればそのノート）を Obsidian で開く。
@@ -638,7 +700,10 @@ mod tests {
         assert_eq!(cli_args("login", None).unwrap(), ["login"]);
         // フォルダは1つの引数のまま渡る（空白や ; があってもシェルに読まれない）
         let odd = abs("/Users/me/My Notes; rm -rf ~");
-        assert_eq!(cli_args("init", Some(&odd)).unwrap(), ["sync".to_string(), "init".to_string(), odd.to_string_lossy().into_owned()]);
+        assert_eq!(
+            cli_args("init", Some(&odd)).unwrap(),
+            ["sync".to_string(), "init".to_string(), odd.to_string_lossy().into_owned(), "--progress-json".to_string()]
+        );
         assert!(cli_args("init", Some(Path::new("--force"))).is_err());
         assert!(cli_args("init", None).is_err());
         assert_eq!(
@@ -678,6 +743,32 @@ mod tests {
         }
         let missing = run_cli(&root.join("nope"), &[], Duration::from_secs(1));
         assert!(!missing.ok && missing.code.is_none());
+    }
+
+    #[test]
+    fn progress_lines_are_passed_on_and_left_out_of_the_output() {
+        assert_eq!(progress_line(r#"{"progress":{"done":3,"total":7}}"#), Some(Progress { done: 3, total: 7 }));
+        for not in [r#"{"progress":{"done":8,"total":7}}"#, r#"{"progress":{"done":-1,"total":7}}"#, r#"{"folder":"x"}"#, "取り込みました: 3 件", "{\"progress\""] {
+            assert_eq!(progress_line(not), None, "{not}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let root = temp("progress");
+            let script = root.join("fake-cli");
+            fs::write(
+                &script,
+                "#!/bin/sh\necho '同期フォルダ: x'\necho '{\"progress\":{\"done\":0,\"total\":2}}'\necho '{\"progress\":{\"done\":2,\"total\":2}}'\necho 'おわり'\n",
+            )
+            .unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            let seen = std::sync::Arc::new(Mutex::new(vec![]));
+            let sink = seen.clone();
+            let r = run_cli_with(&script, &[], Duration::from_secs(5), Some(Box::new(move |p| sink.lock().unwrap().push(p))));
+            assert!(r.ok);
+            assert_eq!(r.output, "同期フォルダ: x\nおわり");
+            assert_eq!(*seen.lock().unwrap(), [Progress { done: 0, total: 2 }, Progress { done: 2, total: 2 }]);
+        }
     }
 
     #[test]

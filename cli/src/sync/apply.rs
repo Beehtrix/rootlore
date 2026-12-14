@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use super::config::check_marker;
 use super::plan::{Action, Shas};
+use super::progress::Progress;
 use super::remote::{self, Edited};
 use super::rules::{needs_new_worker, sync_rule, Kind, Rule, Scope, MAX_TOTAL_BYTES, MB};
 use super::scan::{file_sha, stat, Seen};
@@ -36,6 +37,8 @@ pub struct Ctx {
     pub obsidian: bool,
     /// Public のリポジトリでも .obsidian/ を同期する設定
     pub allow_public: bool,
+    /// 進み具合を知らせる先（rootlore sync init --progress-json のときだけ。ほかは何もしない）
+    pub progress: Progress,
 }
 
 #[derive(Default, Debug)]
@@ -301,6 +304,16 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
         }
     }
 
+    // 進み具合で数えるのは、書く必要のあるもの（記録だけで済むものと、触らないものは数えない）
+    let count = |f: fn(&Action) -> bool| actions.iter().filter(|a| f(a)).count();
+    let merges = count(|a| matches!(a, Action::Merge { .. }));
+    let uploads = count(|a| matches!(a, Action::Upload { .. }));
+    let moves = count(|a| matches!(a, Action::Move { .. }));
+    let remote_deletes = count(|a| matches!(a, Action::DeleteRemote { .. }));
+    let trashes = count(|a| matches!(a, Action::TrashLocal { .. }));
+    let downloads_count = count(|a| matches!(a, Action::Download { .. }));
+    let round_end = ctx.progress.plan(downloads_count + merges + uploads + moves + remote_deletes + trashes);
+
     // GitHub の変更を手元へ（少しずつ取って書く）
     let downloads: Vec<&Action> = actions.iter().filter(|a| matches!(a, Action::Download { .. })).collect();
     for kind in [Kind::Text, Kind::Binary] {
@@ -323,6 +336,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
                     Err(e) => report.hold(path, format!("手元に書けません（{e}）")),
                 }
             }
+            ctx.progress.step(chunk.len());
         }
     }
 
@@ -403,6 +417,8 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
             Err(reason) => report.hold(path, reason),
         }
     }
+    // 送るものと、まとまらなかったもの以外は、ここで済んでいる
+    ctx.progress.step((merges + uploads).saturating_sub(outgoing.len() + conflicts.len()));
     send_all(ctx, state, outgoing, &mut report, scope)?;
     ctx.dir.save(state)?;
 
@@ -410,6 +426,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
     for job in conflicts {
         settle_conflict(ctx, state, job, &mut report, scope)?;
         ctx.dir.save(state)?;
+        ctx.progress.step(1);
     }
 
     // 手元で名前を変えたもの・消したもの。送る直前に、フォルダがまだあるかを確かめ直す（外したディスクを「全部消した」と読まない）
@@ -449,6 +466,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
         }
         ctx.dir.save(state)?;
     }
+    ctx.progress.step(moves);
     for action in actions {
         let Action::DeleteRemote { path, sha } = action else { continue };
         if fs::symlink_metadata(folder.join(path)).is_ok() {
@@ -476,6 +494,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
         }
         ctx.dir.save(state)?;
     }
+    ctx.progress.step(remote_deletes);
 
     // GitHub で消えたもの（手元が前回のままのときだけ、退避して消す）
     let when = stamp(now_secs());
@@ -493,6 +512,7 @@ pub fn apply(ctx: &mut Ctx, state: &mut SyncState, actions: &[Action], local: &B
             remove_empty_parents(&folder, &file);
         }
     }
+    ctx.progress.reach(round_end);
     Ok(report)
 }
 
@@ -509,6 +529,7 @@ fn remove_empty_parents(folder: &Path, file: &Path) {
 
 /// まとめて送る。Worker に断られた（400）ものは1件ずつ送り直し、それでも断られたものだけを残す
 fn send_all(ctx: &mut Ctx, state: &mut SyncState, outgoing: Vec<Outgoing>, report: &mut Report, scope: Scope) -> Result<()> {
+    let all = outgoing.len();
     let mut batches: Vec<Vec<Outgoing>> = vec![];
     let mut size = 0;
     for item in outgoing {
@@ -526,9 +547,13 @@ fn send_all(ctx: &mut Ctx, state: &mut SyncState, outgoing: Vec<Outgoing>, repor
         size += item.data.len();
         batches.last_mut().unwrap().push(item);
     }
+    // 送らずに残したもの
+    ctx.progress.step(all - batches.iter().map(Vec::len).sum::<usize>());
     for batch in batches {
+        let sent = batch.len();
         send_batch(ctx, state, batch, report, scope)?;
         ctx.dir.save(state)?;
+        ctx.progress.step(sent);
     }
     Ok(())
 }
