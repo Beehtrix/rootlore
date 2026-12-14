@@ -11,6 +11,7 @@ mod apply;
 mod config;
 mod daemon;
 mod launchd;
+mod names;
 mod plan;
 mod progress;
 mod remote;
@@ -31,6 +32,7 @@ use serde_json::json;
 
 use apply::{local_shas, Ctx, Report};
 use config::SyncConfig;
+use names::Names;
 use plan::{plan, settle_deletes, Action, Decision, Shas};
 use progress::Progress;
 use remote::Tree;
@@ -168,15 +170,16 @@ fn cycle_rounds(ctx: &mut Ctx, state: &mut SyncState, decision: &Decision, resca
     let mut total = Report::default();
     for round in 0..MAX_ROUNDS {
         config::check_marker(&ctx.folder, &ctx.id)?;
-        let local = if rescan && round == 0 {
+        // 走査は手元の名前で行い、GitHub の一覧を取ったあとで GitHub のパスに読み替える（names.rs）
+        let raw = if rescan && round == 0 {
             // 記録した時刻を使わない（変わっていないファイルは、実行のあとに記録し直される）
             let known = state.files.iter().map(|(p, f)| (p.clone(), state::FileState { mtime: None, ..f.clone() })).collect();
-            scan::scan(&ctx.folder, &known, scope)?
+            names::scan_here(&ctx.folder, &known, &state.local_names, scope)?
         } else {
-            scan::scan(&ctx.folder, &state.files, scope)?
+            names::scan_here(&ctx.folder, &state.files, &state.local_names, scope)?
         };
         // 手元のノートや添付が1つもないのに、前回そろえたものがある（フォルダの中身が丸ごと消えた）なら、何もしない
-        if outside_obsidian(local.keys()) == 0 && outside_obsidian(state.files.keys()) > 0 {
+        if outside_obsidian(raw.keys()) == 0 && outside_obsidian(state.files.keys()) > 0 {
             return Err("同期フォルダのノートが1つもありません。フォルダが空になった理由を確かめるまで、何もせずに止めました".into());
         }
         match remote::tree(&mut ctx.api, &ctx.repo, state.etag.as_deref())? {
@@ -187,7 +190,11 @@ fn cycle_rounds(ctx: &mut Ctx, state: &mut SyncState, decision: &Decision, resca
             }
         }
         let remote: Shas = state.remote.iter().filter(|(p, _)| sync_rule(p, scope).is_some()).map(|(p, s)| (p.clone(), s.clone())).collect();
-        let actions = plan(&state.base(), &local_shas(&local), &remote);
+        let base = state.base();
+        let names = Names::settle(&state.local_names, &base, &remote, ctx.storable);
+        state.local_names = names.local.clone();
+        let local = names::to_github(raw, &state.local_names);
+        let actions = plan(&base, &local_shas(&local), &remote, &names);
         let (actions, paused) = settle_deletes(actions, state.files.len(), state.paused_deletes.as_ref(), decision);
         state.paused_deletes = paused;
         let report = apply::apply(ctx, state, &actions, &local, scope)?;
@@ -214,6 +221,7 @@ fn context(config: &SyncConfig, dir: StateDir) -> Result<Ctx> {
         obsidian: config.obsidian,
         allow_public: config.allow_public,
         progress: Progress::default(),
+        storable: crate::local_name::storable_here,
     })
 }
 
@@ -258,13 +266,15 @@ fn init(folder: &Path, dry_run: bool, force: bool, json_out: bool, progress: Pro
     };
     // 初めは .obsidian/ を同期しない（rootlore sync config --obsidian on で足す）
     let scope = Scope::default();
-    let local = if folder.is_dir() { scan::scan(&folder, &base_state.files, scope)? } else { BTreeMap::new() };
     let remote: Shas = match remote::tree(&mut api, &repo, None)? {
         Tree::Changed { files, .. } => files.into_iter().filter(|(p, _)| sync_rule(p, scope).is_some()).collect(),
         Tree::Same => BTreeMap::new(),
     };
     let base: Shas = base_state.base().into_iter().filter(|(p, _)| sync_rule(p, scope).is_some()).collect();
-    let actions = plan(&base, &local_shas(&local), &remote);
+    let names = Names::settle(&base_state.local_names, &base, &remote, crate::local_name::storable_here);
+    let raw = if folder.is_dir() { names::scan_here(&folder, &base_state.files, &base_state.local_names, scope)? } else { BTreeMap::new() };
+    let local = names::to_github(raw, &names.local);
+    let actions = plan(&base, &local_shas(&local), &remote, &names);
     if json_out {
         // デスクトップアプリの初回の画面が読む（desktop/src-tauri/src/obsidian_sync.rs の preview）。dry-run のときだけ
         let preview = Preview::of(&actions);
@@ -294,7 +304,7 @@ fn init(folder: &Path, dry_run: bool, force: bool, json_out: bool, progress: Pro
     let _lock = Lock::take(dir.lock_path(), Duration::from_secs(10))?;
     config::save(&config)?;
     config::write_marker(&config)?;
-    let mut ctx = Ctx { api, repo, folder, dir, id, obsidian: false, allow_public: false, progress };
+    let mut ctx = Ctx { api, repo, folder, dir, id, obsidian: false, allow_public: false, progress, storable: crate::local_name::storable_here };
     let report = cycle(&mut ctx)?;
     print_report(&report);
     Ok(())
@@ -341,7 +351,7 @@ impl<'a> Preview<'a> {
                 Action::Upload { path, remote: None, .. } => p.local_only.push(path),
                 Action::Download { path, local: None, .. } => p.remote_only.push(path),
                 Action::Merge { path, .. } => p.differ.push(path),
-                Action::HoldCaseClash { path } | Action::HoldUnstorable { path } => p.held.push(path),
+                Action::HoldCaseClash { path } | Action::HoldUnstorable { path } | Action::HoldNameTaken { path, .. } => p.held.push(path),
                 Action::HoldLocalDelete { path } => p.paused.push(path),
                 Action::Move { to: path, .. }
                 | Action::DeleteRemote { path, .. }
@@ -671,6 +681,7 @@ fn status(json_out: bool) -> Result<()> {
                 "pausedDeletes": paused,
                 "held": state.held,
                 "notices": state.notices,
+                "localNames": state.local_names,
                 "daemon": file.daemon,
                 "pausedByUser": file.paused_by_user,
                 "lastPullAt": file.last_pull_at,
@@ -721,6 +732,12 @@ fn status(json_out: bool) -> Result<()> {
         }
         for h in state.held.iter().filter(|h| !state.paused_deletes.as_ref().is_some_and(|p| p.contains(&h.path))) {
             println!("保留: {}（{}）", h.path, h.reason);
+        }
+        if !state.local_names.is_empty() {
+            println!("この PC では使えない名前なので、末尾の空白やドットを外して置いているもの: {} 件", state.local_names.len());
+            for (path, local) in state.local_names.iter().take(50) {
+                println!("  {path} → {local}");
+            }
         }
     }
     if !conflicts.is_empty() {

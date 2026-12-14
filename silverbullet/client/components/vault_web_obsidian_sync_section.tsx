@@ -15,6 +15,7 @@ import {
   failureKind,
   failureText,
   formatSyncTime,
+  heldNameReason,
   obsidianToggle,
   openResultText,
   parsePreview,
@@ -35,6 +36,8 @@ import { Choices } from "./vault_web_dialogs.tsx";
 const REFRESH_MS = 5000;
 /** 取り込み中に、進み具合を読み直す間隔 */
 const PROGRESS_MS = 500;
+/** 同期していないファイルを一覧に出す数（残りは件数だけ） */
+const HELD_SHOWN = 20;
 
 /** preview は初回の「比べる」の失敗（初回の画面では、その手順の中に出す） */
 type Message = { text: string; detail?: string; login?: boolean; preview?: boolean };
@@ -376,6 +379,7 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
   const label = daemonLabel(o);
   const stop = stopReasonText(o.status?.stopReason);
   const conflicts = o.status?.conflicts ?? [];
+  const held = o.status?.held ?? [];
   const toggle = obsidianToggle(o, repoPrivate);
   const pending = o.status?.pending;
   return (
@@ -447,6 +451,26 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
                 </span>
               </li>
             ))}
+          </ul>
+        </div>
+      )}
+      {held.length > 0 && (
+        <div className="vw-sync-conflicts" role="status">
+          <h4>{t(`同期していないファイル ${held.length} 件`, `${held.length} ${held.length === 1 ? "file isn't" : "files aren't"} synced`)}</h4>
+          <p className="vw-account-sub">
+            {t(
+              "名前がこのパソコンでは使えないため、GitHub にだけあります。GitHub で名前を変えると同期します。",
+              "These files are only on GitHub because their names can't be used on this computer. Rename them on GitHub to sync them.",
+            )}
+          </p>
+          <ul>
+            {held.slice(0, HELD_SHOWN).map((h) => (
+              <li key={h.path}>
+                <span className="vw-sync-path">{h.path}</span>
+                <span className="vw-sync-sub">{heldNameReason(h.kind)}</span>
+              </li>
+            ))}
+            {held.length > HELD_SHOWN && <li>{t(`ほか ${held.length - HELD_SHOWN} 件`, `${held.length - HELD_SHOWN} more`)}</li>}
           </ul>
         </div>
       )}

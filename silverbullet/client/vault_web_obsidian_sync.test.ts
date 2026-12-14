@@ -4,6 +4,7 @@ import {
   daemonLabel,
   failureKind,
   failureText,
+  heldNameReason,
   obsidianToggle,
   openResultText,
   parsePreview,
@@ -139,4 +140,12 @@ test("同期を始める途中の表示: 件数が届くまでは割合を出さ
   expect(startProgressView("init", { done: 340, total: 340 })?.count).toBe("340 / 340 件（100%）");
   // 次の段階も同じ表示のまま、割合なしで続く
   expect(startProgressView("install", { done: 340, total: 340 })).toEqual({ label: "自動起動を登録中…", count: null, percent: null });
+});
+
+test("名前のせいで同期していないファイルの理由", () => {
+  const reasons = ["name", "taken", "case", "unknown"].map(heldNameReason);
+  expect(reasons.every((r) => r.length > 0)).toBe(true);
+  expect(new Set(reasons).size).toBe(4);
+  // 次にすること（GitHub で名前を変える）は一覧の説明に1回だけ書き、1件ごとには繰り返さない
+  expect(reasons.some((r) => r.includes("GitHub"))).toBe(false);
 });

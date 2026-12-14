@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::apply::copy_original;
+use super::names::{NameHold, Names};
 
 /// パス -> blob SHA
 pub type Shas = BTreeMap<String, String>;
@@ -36,8 +37,10 @@ pub enum Action {
     HoldLocalDelete { path: String },
     /// 大文字小文字だけが違うパスが重なる。Mac や Windows では同じファイルになるので、触らない
     HoldCaseClash { path: String },
-    /// この OS では作れない名前（Windows の末尾の空白など）。手元に書けないので、触らない
+    /// この OS では作れない名前（Windows の < > : などの文字、CON などの予約名）。手元に書けないので、触らない
     HoldUnstorable { path: String },
+    /// 手元の名前（local。末尾の空白・ドットを外した名前）が、ほかのファイルやフォルダと重なる。触らない
+    HoldNameTaken { path: String, local: String },
 }
 
 /// 止めている手元の削除をどうするか（rootlore sync confirm-deletes / restore）
@@ -51,23 +54,27 @@ pub enum Decision {
     Restore(BTreeSet<String>),
 }
 
-/// base・手元・GitHub から、パスごとのやることを決める。パスの順に並ぶ（名前の変更は、元のパスの位置）
-pub fn plan(base: &Shas, local: &Shas, remote: &Shas) -> Vec<Action> {
-    plan_for(base, local, remote, crate::local_name::storable_here)
-}
-
-/// plan の本体。storable はこの OS で手元に置けるパスか（テストで Windows の決まりを渡せるように）
-fn plan_for(base: &Shas, local: &Shas, remote: &Shas, storable: fn(&str) -> bool) -> Vec<Action> {
+/// base・手元・GitHub から、パスごとのやることを決める。パスの順に並ぶ（名前の変更は、元のパスの位置）。
+/// パスはどれも GitHub のパス（手元は names.rs で読み替え済み）。names はこの周回の手元の名前と、名前のせいで置けないもの
+pub fn plan(base: &Shas, local: &Shas, remote: &Shas, names: &Names) -> Vec<Action> {
     let paths: BTreeSet<&String> = base.keys().chain(local.keys()).chain(remote.keys()).collect();
-    // 置けないパスは、大文字小文字の重なりを数える前に外す（置けないものと重なって、置けるものまで止めない）
-    let clashes = case_clashes(paths.iter().copied().filter(|p| storable(p)));
+    // 置けないパスは、大文字小文字の重なりを数える前に外す（置けないものと重なって、置けるものまで止めない）。重なりは手元の名前で見る
+    let here: BTreeMap<String, &String> = paths.iter().filter(|p| !names.held.contains_key(p.as_str())).map(|p| (names.here(p).to_string(), *p)).collect();
+    let clashes: BTreeSet<&String> = case_clashes(here.keys()).iter().filter_map(|l| here.get(l).copied()).collect();
     let mut actions = vec![];
     for path in paths {
-        if !storable(path) {
-            actions.push(Action::HoldUnstorable { path: path.clone() });
-            continue;
+        match names.held.get(path) {
+            Some(NameHold::Unstorable) => {
+                actions.push(Action::HoldUnstorable { path: path.clone() });
+                continue;
+            }
+            Some(NameHold::Taken { local }) => {
+                actions.push(Action::HoldNameTaken { path: path.clone(), local: local.clone() });
+                continue;
+            }
+            None => {}
         }
-        if clashes.contains(path.as_str()) {
+        if clashes.contains(path) {
             actions.push(Action::HoldCaseClash { path: path.clone() });
             continue;
         }
@@ -227,6 +234,11 @@ fn case_clashes<'a>(paths: impl Iterator<Item = &'a String>) -> BTreeSet<String>
 mod tests {
     use super::*;
 
+    /// Mac と Linux（どの名前も置ける）での計画
+    fn plan_mac(base: &Shas, local: &Shas, remote: &Shas) -> Vec<Action> {
+        plan(base, local, remote, &Names::default())
+    }
+
     fn shas(entries: &[(&str, &str)]) -> Shas {
         entries.iter().map(|(p, s)| (p.to_string(), s.to_string())).collect()
     }
@@ -255,7 +267,7 @@ mod tests {
         ];
         for (name, b, l, r, want) in cases {
             let one = |s: Option<&str>| s.map(|s| shas(&[(p, s)])).unwrap_or_default();
-            let got = plan(&one(b), &one(l), &one(r));
+            let got = plan_mac(&one(b), &one(l), &one(r));
             assert_eq!(got, want.into_iter().collect::<Vec<_>>(), "{name}");
         }
     }
@@ -270,7 +282,7 @@ mod tests {
         }
         let remote = shas(&[("日記.md", "g1")]);
         assert_eq!(
-            plan(&base, &local, &remote),
+            plan_mac(&base, &local, &remote),
             vec![Action::Merge { path: "日記.md".into(), base: Some("v0".into()), local: "e3".into(), remote: "g1".into() }]
         );
     }
@@ -282,7 +294,7 @@ mod tests {
         let local = shas(&[("a.md", "new"), ("b.md", "old2")]);
         let remote = shas(&[("a.md", "new"), ("b.md", "old")]);
         assert_eq!(
-            plan(&base, &local, &remote),
+            plan_mac(&base, &local, &remote),
             vec![
                 Action::Record { path: "a.md".into(), sha: "new".into() },
                 // 送る前に止まった分は、次の周回で送る
@@ -297,7 +309,7 @@ mod tests {
         let base = shas(&[("old.md", "s1"), ("dir/a.png", "s2"), ("dup1.md", "e"), ("dup2.md", "e"), ("gone.md", "s3")]);
         // old.md -> new.md、dir/ -> moved/（中のファイルごと）、同じ中身の2つは片方だけ名前を変えた、gone.md は消した
         let local = shas(&[("new.md", "s1"), ("moved/a.png", "s2"), ("dup2.md", "e"), ("dup3.md", "e"), ("fresh.md", "s4")]);
-        let got = plan(&base, &local, &base);
+        let got = plan_mac(&base, &local, &base);
         assert_eq!(
             got,
             vec![
@@ -310,9 +322,9 @@ mod tests {
         );
         // 移した先が GitHub にもうある、または GitHub で元が変わっていたら、名前の変更にしない
         let remote = shas(&[("old.md", "s1x")]);
-        let got = plan(&shas(&[("old.md", "s1")]), &shas(&[("new.md", "s1")]), &remote);
+        let got = plan_mac(&shas(&[("old.md", "s1")]), &shas(&[("new.md", "s1")]), &remote);
         assert!(got.iter().all(|a| !matches!(a, Action::Move { .. })), "{got:?}");
-        let got = plan(&shas(&[("old.md", "s1")]), &shas(&[("new.md", "s1")]), &shas(&[("old.md", "s1"), ("new.md", "s9")]));
+        let got = plan_mac(&shas(&[("old.md", "s1")]), &shas(&[("new.md", "s1")]), &shas(&[("old.md", "s1"), ("new.md", "s9")]));
         assert!(got.iter().all(|a| !matches!(a, Action::Move { .. })), "{got:?}");
     }
 
@@ -425,35 +437,70 @@ mod tests {
         let base = Shas::new();
         let local = shas(&[("Note.md", "l"), ("ok.md", "x"), ("Dir/a.md", "d")]);
         let remote = shas(&[("note.md", "r"), ("ok.md", "x"), ("dir/b.md", "e")]);
-        let got = plan(&base, &local, &remote);
+        let got = plan_mac(&base, &local, &remote);
         assert!(got.contains(&Action::HoldCaseClash { path: "Note.md".into() }), "{got:?}");
         assert!(got.contains(&Action::HoldCaseClash { path: "note.md".into() }), "{got:?}");
         assert!(got.contains(&Action::HoldCaseClash { path: "Dir/a.md".into() }), "{got:?}");
         assert!(got.contains(&Action::HoldCaseClash { path: "dir/b.md".into() }), "{got:?}");
         assert!(got.contains(&Action::Record { path: "ok.md".into(), sha: "x".into() }), "{got:?}");
         // ファイルと、大文字小文字だけ違うフォルダ
-        let got = plan(&Shas::new(), &shas(&[("A.md", "1")]), &shas(&[("a.md/x.md", "2")]));
+        let got = plan_mac(&Shas::new(), &shas(&[("A.md", "1")]), &shas(&[("a.md/x.md", "2")]));
         assert_eq!(got.len(), 2);
         assert!(got.iter().all(|a| matches!(a, Action::HoldCaseClash { .. })), "{got:?}");
     }
 
-    /// Windows で作れない名前は、そのパスだけ触らない。ほかのパスと、それと大文字小文字だけ違うパスはそろえる
+    /// Windows の決まり: 末尾の空白・ドットだけが原因の名前は手元の名前を付けてそろえ、ほかの使えない名前と、
+    /// 手元の名前が重なるものは触らない。大文字小文字の重なりは手元の名前で見る
     #[test]
-    fn names_windows_cannot_store_are_held() {
+    fn names_windows_cannot_store_are_trimmed_or_held() {
         let windows = crate::local_name::windows_path_ok;
-        let remote = shas(&[("Folder /a.md", "1"), ("folder/b.md", "2"), ("CON.md", "3"), ("ok.md", "4")]);
-        let got = plan_for(&Shas::new(), &Shas::new(), &remote, windows);
+        let remote = shas(&[("Folder /a.md", "1"), ("folder/b.md", "2"), ("CON.md", "3"), ("ok.md", "4"), ("x /c.md", "5"), ("x/c.md", "6"), ("Y./d.md", "7")]);
+        let names = Names::settle(&Default::default(), &Shas::new(), &remote, windows);
+        let got = plan(&Shas::new(), &Shas::new(), &remote, &names);
         assert_eq!(
             got,
             vec![
                 Action::HoldUnstorable { path: "CON.md".into() },
-                Action::HoldUnstorable { path: "Folder /a.md".into() },
-                Action::Download { path: "folder/b.md".into(), remote: "2".into(), local: None },
+                // 手元では Folder/a.md。folder/b.md と大文字小文字だけが違うフォルダになる
+                Action::HoldCaseClash { path: "Folder /a.md".into() },
+                Action::Download { path: "Y./d.md".into(), remote: "7".into(), local: None },
+                Action::HoldCaseClash { path: "folder/b.md".into() },
                 Action::Download { path: "ok.md".into(), remote: "4".into(), local: None },
+                Action::HoldNameTaken { path: "x /c.md".into(), local: "x/c.md".into() },
+                Action::Download { path: "x/c.md".into(), remote: "6".into(), local: None },
             ]
         );
-        // Mac と Linux の決まり（すべて置ける）では、これまでどおりそろえる
-        let got = plan_for(&Shas::new(), &Shas::new(), &remote, |_| true);
-        assert!(got.iter().all(|a| matches!(a, Action::Download { .. })), "{got:?}");
+        assert_eq!(names.here("Y./d.md"), "Y/d.md");
+        // Mac と Linux の決まり（すべて置ける）では、これまでどおりそろえる（Folder と folder は別のフォルダ）
+        let names = Names::settle(&Default::default(), &Shas::new(), &remote, |_| true);
+        let got = plan(&Shas::new(), &Shas::new(), &remote, &names);
+        assert!(got.iter().any(|a| matches!(a, Action::Download { path, .. } if path == "x /c.md")), "{got:?}");
+        assert!(!got.iter().any(|a| matches!(a, Action::HoldUnstorable { .. } | Action::HoldNameTaken { .. })), "{got:?}");
+    }
+
+    /// 手元の名前で置いたファイルを手元で消す・名前を変える・直すと、GitHub の元のパスに対して行う（ほかのパスには触らない）
+    #[test]
+    fn deleting_or_renaming_a_trimmed_file_acts_on_the_original_github_path() {
+        let windows = crate::local_name::windows_path_ok;
+        let base = shas(&[("A /x.md", "1"), ("n.md", "2")]);
+        // あとから GitHub に、手元の名前と同じ A/x.md ができていた（保留になる）
+        let remote = shas(&[("A /x.md", "1"), ("A/x.md", "9"), ("n.md", "2")]);
+        let prev = [("A /x.md".to_string(), "A/x.md".to_string())].into();
+        let names = Names::settle(&prev, &base, &remote, windows);
+        // 手元で消した: 走査は手元の名前で、読み替えると A /x.md がない
+        let got = plan(&base, &shas(&[("n.md", "2")]), &remote, &names);
+        assert_eq!(
+            got,
+            vec![
+                Action::DeleteRemote { path: "A /x.md".into(), sha: "1".into() },
+                Action::HoldNameTaken { path: "A/x.md".into(), local: "A/x.md".into() },
+            ]
+        );
+        // 手元で名前を変えた: GitHub の元のパスから移す
+        let got = plan(&base, &shas(&[("B/x.md", "1"), ("n.md", "2")]), &remote, &names);
+        assert_eq!(got[0], Action::Move { from: "A /x.md".into(), to: "B/x.md".into(), sha: "1".into() });
+        // 手元で直した: 元のパスに送る
+        let got = plan(&base, &shas(&[("A /x.md", "3"), ("n.md", "2")]), &remote, &names);
+        assert_eq!(got[0], Action::Upload { path: "A /x.md".into(), local: "3".into(), remote: Some("1".into()) });
     }
 }

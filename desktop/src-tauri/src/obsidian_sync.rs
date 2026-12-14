@@ -44,6 +44,13 @@ pub struct Conflict {
     pub copy: String,
 }
 
+/// 名前のせいで同期していないファイル（cli/src/sync/status.rs の HeldName）。kind は name / taken / case
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+pub struct HeldName {
+    pub path: String,
+    pub kind: String,
+}
+
 /// 常駐が書く status.json（cli/src/sync/status.rs の StatusFile）のうち、画面に出すもの
 #[derive(Deserialize, Serialize, Debug, Default, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +61,9 @@ pub struct Status {
     pub pending: Option<u64>,
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// 前の版の CLI が書いた status.json にはない（空として読む）
+    #[serde(default)]
+    pub held: Vec<HeldName>,
     pub stop_reason: Option<String>,
     pub last_error: Option<String>,
 }
@@ -631,7 +641,7 @@ mod tests {
         fs::write(
             state.join("status.json"),
             r#"{"version":1,"daemon":"running","pausedByUser":false,"updatedAt":100,"folder":"/x","lastRunAt":90,"lastPullAt":90,"lastPushAt":80,"pending":2,
-               "conflicts":[{"note":"a.md","copy":"a.conflicted-20261212-101010.md"}],"stopReason":"deletes","lastError":null}"#,
+               "conflicts":[{"note":"a.md","copy":"a.conflicted-20261212-101010.md"}],"held":[{"path":"Folder /a.md","kind":"taken"}],"stopReason":"deletes","lastError":null}"#,
         )
         .unwrap();
         let o = overview(&p, true, true, false, None);
@@ -643,6 +653,9 @@ mod tests {
         let s = o.status.unwrap();
         assert_eq!((s.last_pull_at, s.last_push_at, s.pending), (Some(90), Some(80), Some(2)));
         assert_eq!(s.conflicts, vec![Conflict { note: "a.md".into(), copy: "a.conflicted-20261212-101010.md".into() }]);
+        assert_eq!(s.held, vec![HeldName { path: "Folder /a.md".into(), kind: "taken".into() }]);
+        // 前の版の CLI が書いた status.json（held がない）も読める
+        assert!(serde_json::from_str::<Status>(r#"{"conflicts":[]}"#).unwrap().held.is_empty());
         assert_eq!(s.stop_reason.as_deref(), Some("deletes"));
     }
 

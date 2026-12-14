@@ -19,7 +19,6 @@ use super::alert::{self, Notifier};
 use super::apply::{local_shas, Ctx, Report};
 use super::config::{self, SyncConfig};
 use super::launchd;
-use super::scan;
 use super::state::StateDir;
 use super::status::{self, Daemon, DAEMON_LOCK};
 use super::{context, cycle, cycle_rescan, open_dir, NOT_STARTED};
@@ -156,7 +155,7 @@ fn local_changed(config: &SyncConfig, dir: &StateDir) -> bool {
     if config::check_marker(ctx_folder, id).is_err() {
         return true;
     }
-    match scan::scan(ctx_folder, &state.files, scope) {
+    match super::names::scan_synced(ctx_folder, &state, scope) {
         Ok(local) => local_shas(&local) != state.base(),
         Err(_) => true,
     }

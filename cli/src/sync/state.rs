@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::plan::Shas;
+use super::names::{self, LocalNames};
 use crate::{git_blob_sha, private_dir, write_atomic, Result};
 
 /// 前回そろえたときのファイル。sha は手元と GitHub の共通の版（base）、size と mtime はそのときの手元のファイル
@@ -31,6 +32,10 @@ pub const RULES_VERSION: u32 = 3;
 pub struct Held {
     pub path: String,
     pub reason: String,
+    /// 名前のせいで手元に置けないもの（GitHub で名前を変えれば同期する）。デスクトップアプリが理由を訳して出す。
+    /// name: この OS では使えない文字か予約名、taken: 手元の名前がほかのファイルと重なる、case: 大文字小文字だけが違うものと重なる
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -63,11 +68,20 @@ pub struct SyncState {
     /// 最後の周回で plugins/*/data.json を範囲に入れたか（Public のまま続けるときは外す）。常駐が周回と同じ範囲で手元を調べるため
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_data: Option<bool>,
+    /// GitHub のパス -> 手元のパス。この OS では作れない名前（Windows の末尾の空白・ドット）を、外した名前で手元に置いているもの（names.rs）。
+    /// 前の版の state.json にはない（空として読む）
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local_names: LocalNames,
 }
 
 impl SyncState {
     pub fn base(&self) -> Shas {
         self.files.iter().map(|(p, f)| (p.clone(), f.sha.clone())).collect()
+    }
+
+    /// GitHub のパスの、手元での場所
+    pub fn here(&self, path: &str) -> String {
+        names::here(&self.local_names, path).to_string()
     }
 }
 
