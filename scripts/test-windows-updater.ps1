@@ -85,6 +85,11 @@ try {
     # (Tauri's NSIS CheckIfAppIsRunning: Restart Manager with RmForceShutdown in passive mode).
     # Hashing the file during that check terminated this script with no message, so read it only after the installer exits.
     Write-Output 'Waiting for the update installer to finish'
+    # The updater starts the installer before the app exits, so it should be running now. If not, the name below is out of date
+    # (tauri-plugin-updater names it {app}-{version}-installer.exe) or the install never started; say so instead of failing silently later.
+    if (!(Get-Process -Name 'Rootlore-*-installer' -ErrorAction SilentlyContinue)) {
+        Write-Warning 'No Rootlore-*-installer process was found after Rootlore exited'
+    }
     $deadline = (Get-Date).AddSeconds(90)
     do {
         Start-Sleep -Milliseconds 500
