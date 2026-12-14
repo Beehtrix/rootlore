@@ -47,6 +47,10 @@ code { font-size:.92em; background:var(--bg); border:1px solid var(--line); bord
   color:var(--text); cursor:pointer; }
 .choice input { flex:none; width:18px; height:18px; margin:5px 0 0; accent-color:var(--accent); }
 .choice small { display:block; color:var(--muted); font-size:13px; line-height:1.6; }
+.advanced { margin:16px 0 0; }
+.advanced summary { width:fit-content; color:var(--muted); font-size:13px; cursor:pointer; border-radius:6px; }
+.advanced summary:focus-visible { outline:3px solid var(--line); outline-offset:2px; }
+.advanced .choice { margin-top:8px; }
 .note { font-size:13px; margin-top:16px; }
 .note a { color:var(--text); }
 .repos { display:grid; gap:8px; margin:20px 0 0; }
@@ -133,7 +137,7 @@ export function consentPage(lang: Lang, details: ConsentDescription, handle: str
 ${details.redirectIsLoopback ? `<p class="warning">${tr(lang, "このパソコンで動いているアプリに戻ります。いま自分で接続を始めたときだけ許可してください。", "This goes back to an app running on this computer. Allow it only if you just started connecting from that app.")}</p>` : ""}
 <form method="post" action="/.auth/mcp">
 <input type="hidden" name="handle" value="${escapeHtml(handle)}">
-<label class="choice"><input type="checkbox" name="readonly" value="yes"><span>${tr(lang, "読み取りだけを許可する", "Only allow reading")}<small>${tr(lang, "印を付けると、このアプリはノートを探して読むだけで、作ったり書き換えたりできません。", "The app can search and read notes, but can't create or edit them.")}</small></span></label>
+<details class="advanced"><summary>${tr(lang, "詳細設定", "Advanced settings")}</summary><label class="choice"><input type="checkbox" name="readonly" value="yes"><span>${tr(lang, "読み取りだけを許可する", "Only allow reading")}<small>${tr(lang, "印を付けると、このアプリはノートを探して読むだけで、作ったり書き換えたりできません。", "The app can search and read notes, but can't create or edit them.")}</small></span></label></details>
 <button class="button" type="submit" name="decision" value="approve">${tr(lang, "許可して GitHub でログイン", "Allow and sign in with GitHub")}</button>
 <button class="button secondary" type="submit" name="decision" value="deny">${tr(lang, "キャンセル", "Cancel")}</button>
 </form>`,
