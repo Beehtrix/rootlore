@@ -558,7 +558,8 @@ $comment-border: 1px;
 
   table {
     width: 100%;
-    border-spacing: 0;
+    border-collapse: collapse;
+    border: 1px solid var(--ui-surface-border-color);
   }
 
   thead tr {
@@ -572,8 +573,10 @@ $comment-border: 1px;
 
   th,
   td {
+    border: 1px solid var(--ui-surface-border-color);
     padding: 8px;
-    white-space: nowrap;
+    vertical-align: top;
+    overflow-wrap: anywhere;
   }
 
   .sb-table-align-left {
