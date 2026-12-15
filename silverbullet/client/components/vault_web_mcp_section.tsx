@@ -2,10 +2,25 @@
 // Claude Code・Codex に足すコマンドを出す。AI アプリに足すと、GitHub でのログインを求められる（worker/mcp_auth.ts）。
 // デスクトップ版は画面が手元のサーバーから出るので、リモートの URL は rootlore.app に固定し、
 // 内蔵の MCP（desktop/src-tauri/src/mcp.rs、接続の設定は mcp_config.rs が書く mcp.json）の場所も添える。
+import { useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { Button } from "@silverbulletmd/silverbullet/ui";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Cpu,
+  Download,
+  FileText,
+  Link,
+  MessageSquare,
+  Server,
+  Terminal,
+} from "preact-feather";
 import type { Client } from "../client.ts";
 import { copyToClipboard } from "../clipboard.ts";
 import { t } from "../vault_web_i18n.ts";
+import { IconLabel, SettingsSection } from "./vault_web_settings_ui.tsx";
 import { isDesktopApp } from "./vault_web_feedback_view.tsx";
 
 /** AI アプリに足すときの名前（コマンドの rootlore） */
@@ -28,10 +43,23 @@ export function localMcpConfigPath(userAgent: string): string {
     : "~/Library/Application Support/jp.hibachi.rootlore/mcp.json";
 }
 
-function CopyRow({ client, label, text }: { client: Client; label: string; text: string }) {
+function CopyRow({
+  client,
+  label,
+  icon,
+  text,
+}: {
+  client: Client;
+  label: string;
+  icon?: ComponentChildren;
+  text: string;
+}) {
+  const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
       await copyToClipboard(text);
+      setCopied(true);
+      globalThis.setTimeout(() => setCopied(false), 1800);
       client.ui.flashNotification(t("写しました", "Copied"), "info");
     } catch (e) {
       client.reportError(e, "copy mcp setting");
@@ -43,7 +71,10 @@ function CopyRow({ client, label, text }: { client: Client; label: string; text:
   };
   return (
     <div className="vw-mcp-row">
-      <span className="vw-mcp-label">{label}</span>
+      <span className="vw-mcp-label">
+        {icon && <span className="vw-mcp-label-icon" aria-hidden="true">{icon}</span>}
+        <span>{label}</span>
+      </span>
       <div className="vw-mcp-value">
         <input
           type="text"
@@ -53,7 +84,15 @@ function CopyRow({ client, label, text }: { client: Client; label: string; text:
           spellcheck={false}
           onFocus={(e) => e.currentTarget.select()}
         />
-        <Button onClick={() => void copy()}>{t("写す", "Copy")}</Button>
+        <Button
+          class="vw-copy-button"
+          aria-label={`${copied ? t("写しました", "Copied") : t("写す", "Copy")}: ${label}`}
+          onClick={() => void copy()}
+        >
+          <IconLabel icon={copied ? <Check size={14} /> : <Copy size={14} />}>
+            {copied ? t("写しました", "Copied") : t("写す", "Copy")}
+          </IconLabel>
+        </Button>
       </div>
     </div>
   );
@@ -62,46 +101,102 @@ function CopyRow({ client, label, text }: { client: Client; label: string; text:
 export function McpSection({ client, desktop = isDesktopApp() }: { client: Client; desktop?: boolean }) {
   const url = mcpServerUrl(location.origin, desktop);
   return (
-    <section className="vw-dialog-section">
-      <h3>{t("AIアプリ（MCP）", "AI apps (MCP)")}</h3>
+    <SettingsSection className="vw-mcp" icon={<Cpu size={16} />} title={t("AIアプリ（MCP）", "AI apps (MCP)")}>
       <p className="vw-account-sub">
         {t(
-          "Claude Code や Codex などの AI アプリから、ノートを探して読み、作ったり書き換えたりできます。AI アプリに追加すると、許可の画面、GitHub でのログイン、リポジトリの選択の順に進みます。読むだけにしたいときは、許可の画面の「詳細設定」を開き、「読み取りだけを許可する」に印を付けます。変更は1件ずつ GitHub の履歴に残ります。ノートを消したり名前を変えたりはできません。",
-          "Let AI apps like Claude Code and Codex search, read, create, and edit your notes. When you add Rootlore, the app shows a consent page, then asks you to sign in with GitHub and choose a repository. To let it only read, open Advanced settings on the consent page and check Only allow reading. Each change is saved as a commit in your GitHub history. AI apps can't delete or rename notes.",
+          "Claude Code や Codex などの AI アプリから、ノートを探して読み、作ったり書き換えたりできます。",
+          "Let AI apps like Claude Code and Codex search, read, create, and edit your notes.",
         )}
       </p>
-      <CopyRow client={client} label={t("MCPサーバーのURL", "MCP server URL")} text={url} />
+      <details className="vw-more">
+        <summary>
+          <span className="vw-more-chevron" aria-hidden="true"><ChevronDown size={14} /></span>
+          {t("使い方と許可", "How it works and permissions")}
+        </summary>
+        <ul>
+          <li>
+            {t(
+              "追加すると、許可の画面、GitHub でのログイン、リポジトリの選択の順に進みます。",
+              "When you add Rootlore, you approve access, sign in with GitHub, and choose a repository.",
+            )}
+          </li>
+          <li>
+            {t(
+              "読むだけにしたいときは、許可の画面の「詳細設定」を開き、「読み取りだけを許可する」に印を付けます。",
+              "To let it only read, open Advanced settings on the consent page and check Only allow reading.",
+            )}
+          </li>
+          <li>
+            {t(
+              "変更は1件ずつ GitHub の履歴に残ります。",
+              "Each change is saved as a commit in your GitHub history.",
+            )}
+          </li>
+          <li>
+            {t(
+              "ノートを消したり名前を変えたりはできません。",
+              "AI apps can't delete or rename notes.",
+            )}
+          </li>
+        </ul>
+      </details>
+      <CopyRow
+        client={client}
+        label={t("MCPサーバーのURL", "MCP server URL")}
+        icon={<Link size={13} />}
+        text={url}
+      />
       <div className="vw-mcp-icon">
         <img src={MCP_ICON_URL} width={40} height={40} alt="" />
-        <a href={MCP_ICON_URL} download="rootlore-icon.png">
-          {t("アイコンをダウンロード", "Download icon")}
-        </a>
-        <span>{t("コネクタのアイコンに使えます", "Use it as the connector icon")}</span>
+        <div className="vw-mcp-icon-text">
+          <a href={MCP_ICON_URL} download="rootlore-icon.png">
+            <IconLabel icon={<Download size={14} />}>
+              {t("アイコンをダウンロード", "Download icon")}
+            </IconLabel>
+          </a>
+          <span>{t("コネクタのアイコンに使えます", "Use it as the connector icon")}</span>
+        </div>
       </div>
-      <CopyRow client={client} label="Claude Code" text={`claude mcp add --transport http ${SERVER_NAME} ${url}`} />
-      <CopyRow client={client} label="Codex" text={`codex mcp add ${SERVER_NAME} --url ${url}`} />
+      <CopyRow
+        client={client}
+        label="Claude Code"
+        icon={<Terminal size={13} />}
+        text={`claude mcp add --transport http ${SERVER_NAME} ${url}`}
+      />
+      <CopyRow
+        client={client}
+        label="Codex"
+        icon={<Terminal size={13} />}
+        text={`codex mcp add ${SERVER_NAME} --url ${url}`}
+      />
       <p className="vw-account-sub vw-card-note">
-        {t(
-          "Claude（Web版・デスクトップ版）では、設定の「コネクタ」でこのURLを追加します。",
-          "In Claude on the web or desktop, add this URL under Settings > Connectors.",
-        )}
+        <IconLabel icon={<MessageSquare size={13} />}>
+          {t(
+            "Claude（Web版・デスクトップ版）では、設定の「コネクタ」でこのURLを追加します。",
+            "In Claude on the web or desktop, add this URL under Settings > Connectors.",
+          )}
+        </IconLabel>
       </p>
       {desktop && (
         <div className="vw-mcp-local">
-          <h4>{t("このパソコンの内蔵サーバー", "Built-in server on this computer")}</h4>
+          <h4 className="vw-subhead">
+            <span className="vw-subhead-icon" aria-hidden="true"><Server size={15} /></span>
+            {t("このパソコンの内蔵サーバー", "Built-in server on this computer")}
+          </h4>
           <p className="vw-account-sub">
             {t(
-              "上のURLは、どのパソコンからも、クラウドのAIからも使えます。このパソコンのAIアプリなら、アプリの内蔵サーバーも使えます。内蔵サーバーは Rootlore を開いている間だけ動き、ここで開いているノートを読むだけです。アドレスと鍵は次のファイルにあります。",
-              "The URL above works from any computer and from AI services in the cloud. AI apps on this computer can also use the server built into this app. It runs only while Rootlore is open and only reads the notes open here. Its address and key are in this file.",
+              "このパソコンの AI アプリなら、内蔵サーバーも使えます。Rootlore を開いている間だけ動き、ここで開いているノートを読むだけです。",
+              "AI apps on this computer can also use the server built into this app. It runs only while Rootlore is open and only reads the notes open here.",
             )}
           </p>
           <CopyRow
             client={client}
             label={t("接続の設定ファイル", "Connection file")}
+            icon={<FileText size={13} />}
             text={localMcpConfigPath(navigator.userAgent)}
           />
         </div>
       )}
-    </section>
+    </SettingsSection>
   );
 }

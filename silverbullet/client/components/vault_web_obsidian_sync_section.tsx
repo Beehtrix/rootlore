@@ -5,6 +5,27 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@silverbulletmd/silverbullet/ui";
+import {
+  Activity,
+  AlertCircle,
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Check,
+  Clock,
+  Download,
+  ExternalLink,
+  Eye,
+  Folder,
+  GitBranch,
+  LogIn,
+  Pause,
+  Play,
+  RefreshCw,
+  Sliders,
+  Square,
+  Upload,
+} from "preact-feather";
 import type { Client } from "../client.ts";
 import { githubApiFetch } from "../vault_web_fetch.ts";
 import { t } from "../vault_web_i18n.ts";
@@ -30,7 +51,7 @@ import {
   syncNative,
   syncScreen,
 } from "../vault_web_obsidian_sync.ts";
-import { Choices } from "./vault_web_dialogs.tsx";
+import { IconLabel, SettingsSection, Switch } from "./vault_web_settings_ui.tsx";
 
 /** 開いている間、status.json を読み直す間隔 */
 const REFRESH_MS = 5000;
@@ -194,7 +215,9 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
       <p className="vw-connect-error">{message.text}</p>
       {message.login && (
         <Button disabled={busy !== null} onClick={() => void run([{ action: "login" }])}>
-          {busy === "login" ? t("ブラウザでログインしてください…", "Finish signing in in your browser…") : t("ログイン", "Sign in")}
+          <IconLabel icon={<LogIn size={14} />}>
+            {busy === "login" ? t("ブラウザでログインしてください…", "Finish signing in in your browser…") : t("ログイン", "Sign in")}
+          </IconLabel>
         </Button>
       )}
       {message.detail && (
@@ -207,8 +230,7 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
   );
   const inSetupStep = screen === "setup" && !!message?.preview;
   return (
-    <section className="vw-dialog-section vw-sync" aria-busy={busy !== null}>
-      <h3>{t("Obsidian との連携", "Work with Obsidian")}</h3>
+    <SettingsSection className="vw-sync" icon={<RefreshCw size={16} />} title={t("Obsidian との連携", "Work with Obsidian")} busy={busy !== null}>
       <p className="vw-account-sub">
         {t(
           "このパソコンのフォルダをノートと同期し、Obsidian で編集できるようにします。同期はバックグラウンドで続き、このアプリを閉じても止まりません。",
@@ -251,7 +273,7 @@ export function ObsidianSyncSection({ client }: { client: Client }) {
         <ReadyView overview={loaded} busy={busy} repoPrivate={repoPrivate} run={run} open={open} />
       )}
       {!inSetupStep && messageView}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -270,13 +292,19 @@ function SetupView({ folder, busy, progress, checked, checkMessage, syncOff, onS
 }) {
   const preview = checked?.folder === folder ? checked.preview : null;
   const starting = startProgressView(busy, progress);
+  const ready = canStart(checked, folder, syncOff);
   return (
     <ol className="vw-sync-steps">
-      <li>
-        <h4>{t("同期するフォルダ", "Folder to sync")}</h4>
+      <li data-done={folder ? "" : undefined}>
+        <h4>
+          <span className="vw-step-icon" aria-hidden="true"><Folder size={16} /></span>
+          {t("同期するフォルダ", "Folder to sync")}
+        </h4>
         <div className="vw-mcp-value">
           <input type="text" readOnly value={folder} aria-label={t("同期するフォルダ", "Folder to sync")} spellcheck={false} />
-          <Button disabled={busy !== null} onClick={onPick}>{t("選ぶ…", "Choose…")}</Button>
+          <Button disabled={busy !== null} onClick={onPick}>
+            <IconLabel icon={<Folder size={14} />}>{t("選ぶ…", "Choose…")}</IconLabel>
+          </Button>
         </div>
         <p className="vw-dialog-note">
           {t(
@@ -285,14 +313,19 @@ function SetupView({ folder, busy, progress, checked, checkMessage, syncOff, onS
           )}
         </p>
       </li>
-      <li>
-        <h4>{t("始める前に比べる", "Compare before you start")}</h4>
+      <li data-done={preview ? "" : undefined}>
+        <h4>
+          <span className="vw-step-icon" aria-hidden="true"><Eye size={16} /></span>
+          {t("始める前に比べる", "Compare before you start")}
+        </h4>
         <p className="vw-dialog-note">
           {t("何も変えずに、このフォルダと GitHub のノートを比べます。", "Compares this folder with your notes on GitHub without changing anything.")}
         </p>
         <div className="vw-sync-actions">
           <Button disabled={busy !== null} onClick={onCheck}>
-            {busy === "preview" ? t("比べています…", "Comparing…") : preview ? t("もう一度比べる", "Compare again") : t("比べる", "Compare")}
+            <IconLabel icon={preview ? <RefreshCw size={14} /> : <Eye size={14} />}>
+              {busy === "preview" ? t("比べています…", "Comparing…") : preview ? t("もう一度比べる", "Compare again") : t("比べる", "Compare")}
+            </IconLabel>
           </Button>
         </div>
         {checkMessage}
@@ -304,7 +337,12 @@ function SetupView({ folder, busy, progress, checked, checkMessage, syncOff, onS
             <dl className="vw-sync-preview">
               {previewRows(preview).map((row) => (
                 <div key={row.key} data-attention={row.key === "differ" && row.count > 0 ? "" : undefined}>
-                  <dt>{row.label}</dt>
+                  <dt>
+                    <span className="vw-preview-icon" data-kind={row.key} aria-hidden="true">
+                      <PreviewIcon kind={row.key} />
+                    </span>
+                    {row.label}
+                  </dt>
                   <dd className="vw-sync-preview-count">{t(`${row.count} 件`, `${row.count}`)}</dd>
                   <dd>{row.effect}</dd>
                 </div>
@@ -319,8 +357,11 @@ function SetupView({ folder, busy, progress, checked, checkMessage, syncOff, onS
           </>
         )}
       </li>
-      <li>
-        <h4>{t("Obsidian Sync を切断する", "Disconnect Obsidian Sync")}</h4>
+      <li data-done={syncOff ? "" : undefined}>
+        <h4>
+          <span className="vw-step-icon" aria-hidden="true"><AlertTriangle size={16} /></span>
+          {t("Obsidian Sync を切断する", "Disconnect Obsidian Sync")}
+        </h4>
         <p className="vw-dialog-note">
           {t(
             "Obsidian Sync と Rootlore の両方が同じフォルダに書き込むと、変更がぶつかります。Obsidian の「設定」→「Sync」で、この保管庫の Sync を切断してください。",
@@ -332,14 +373,39 @@ function SetupView({ folder, busy, progress, checked, checkMessage, syncOff, onS
           {t("切断した（または使っていない）", "I disconnected it, or I don't use it")}
         </label>
       </li>
-      <li>
-        <Button variant="primary" disabled={busy !== null || !canStart(checked, folder, syncOff)} onClick={onStart}>
-          {t("同期を始める", "Start syncing")}
+      <li data-done={ready ? "" : undefined}>
+        <Button variant="primary" disabled={busy !== null || !ready} onClick={onStart}>
+          <IconLabel icon={<Play size={15} />}>{t("同期を始める", "Start syncing")}</IconLabel>
         </Button>
+        {!ready && busy === null && (
+          <p className="vw-dialog-note vw-sync-hint">
+            {preview
+              ? t("手順 3 を済ませると始められます。", "Complete step 3 to start.")
+              : t("手順 2 と 3 を済ませると始められます。", "Complete steps 2 and 3 to start.")}
+          </p>
+        )}
         <StartProgress view={starting} />
       </li>
     </ol>
   );
+}
+
+/** 比べた結果の行のアイコン。字が読めなくても、一致・送る・取り込む・食い違いが分かる */
+function PreviewIcon({ kind }: { kind: string }) {
+  switch (kind) {
+    case "same":
+      return <Check size={14} />;
+    case "localOnly":
+      return <Upload size={14} />;
+    case "remoteOnly":
+      return <Download size={14} />;
+    case "differ":
+    case "held":
+    case "paused":
+      return <AlertTriangle size={14} />;
+    default:
+      return <RefreshCw size={14} />;
+  }
 }
 
 /** 「同期を始める」の途中の様子。読み上げの欄はいつも置いておき（中身が変わったときに読まれるように）、段階の名前だけを入れる。
@@ -386,7 +452,10 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
     <>
       <dl className="vw-sync-facts">
         <div>
-          <dt>{t("状態", "Status")}</dt>
+          <dt>
+            <span className="vw-fact-icon" aria-hidden="true"><Activity size={14} /></span>
+            {t("状態", "Status")}
+          </dt>
           <dd>
             <span className="vw-sync-dot" data-tone={label.tone} aria-hidden="true" />
             {label.text}
@@ -394,23 +463,38 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
           </dd>
         </div>
         <div>
-          <dt>{t("フォルダ", "Folder")}</dt>
+          <dt>
+            <span className="vw-fact-icon" aria-hidden="true"><Folder size={14} /></span>
+            {t("フォルダ", "Folder")}
+          </dt>
           <dd className="vw-sync-path">{o.folder}</dd>
         </div>
         <div>
-          <dt>{t("リポジトリ", "Repository")}</dt>
+          <dt>
+            <span className="vw-fact-icon" aria-hidden="true"><GitBranch size={14} /></span>
+            {t("リポジトリ", "Repository")}
+          </dt>
           <dd>{o.repo}</dd>
         </div>
         <div>
-          <dt>{t("最後の取り込み", "Last received")}</dt>
+          <dt>
+            <span className="vw-fact-icon" aria-hidden="true"><ArrowDownCircle size={14} /></span>
+            {t("最後の取り込み", "Last received")}
+          </dt>
           <dd>{formatSyncTime(o.status?.lastPullAt)}</dd>
         </div>
         <div>
-          <dt>{t("最後の送信", "Last sent")}</dt>
+          <dt>
+            <span className="vw-fact-icon" aria-hidden="true"><ArrowUpCircle size={14} /></span>
+            {t("最後の送信", "Last sent")}
+          </dt>
           <dd>{formatSyncTime(o.status?.lastPushAt)}</dd>
         </div>
         <div>
-          <dt>{t("未送信", "Waiting to send")}</dt>
+          <dt>
+            <span className="vw-fact-icon" aria-hidden="true"><Clock size={14} /></span>
+            {t("未送信", "Waiting to send")}
+          </dt>
           <dd>{pending === null || pending === undefined ? "—" : t(`${pending} 件`, `${pending} ${pending === 1 ? "file" : "files"}`)}</dd>
         </div>
       </dl>
@@ -418,7 +502,9 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
       {o.status?.stopReason === "login" && (
         <div className="vw-sync-actions">
           <Button disabled={busy !== null} onClick={() => void run([{ action: "login" }])}>
-            {busy === "login" ? t("ブラウザでログインしてください…", "Finish signing in in your browser…") : t("ログイン", "Sign in")}
+            <IconLabel icon={<LogIn size={14} />}>
+              {busy === "login" ? t("ブラウザでログインしてください…", "Finish signing in in your browser…") : t("ログイン", "Sign in")}
+            </IconLabel>
           </Button>
         </div>
       )}
@@ -429,12 +515,19 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
         </details>
       )}
       <div className="vw-sync-actions">
-        <Button variant="primary" disabled={!o.folderOk} onClick={() => void open()}>{t("Obsidian で開く", "Open in Obsidian")}</Button>
-        <Button disabled={!o.folderOk} onClick={() => void syncNative.revealFolder().catch(() => false)}>{t("フォルダを表示", "Show folder")}</Button>
+        <Button variant="primary" disabled={!o.folderOk} onClick={() => void open()}>
+          <IconLabel icon={<ExternalLink size={15} />}>{t("Obsidian で開く", "Open in Obsidian")}</IconLabel>
+        </Button>
+        <Button disabled={!o.folderOk} onClick={() => void syncNative.revealFolder().catch(() => false)}>
+          <IconLabel icon={<Folder size={15} />}>{t("フォルダを表示", "Show folder")}</IconLabel>
+        </Button>
       </div>
       {conflicts.length > 0 && (
         <div className="vw-sync-conflicts" role="status">
-          <h4>{t(`食い違い ${conflicts.length} 件`, `${conflicts.length} ${conflicts.length === 1 ? "file differs" : "files differ"}`)}</h4>
+          <h4>
+            <span className="vw-notice-icon" aria-hidden="true"><AlertTriangle size={16} /></span>
+            {t(`食い違い ${conflicts.length} 件`, `${conflicts.length} ${conflicts.length === 1 ? "file differs" : "files differ"}`)}
+          </h4>
           <p className="vw-account-sub">
             {t(
               "同じノートが両方で変わったため、このフォルダの内容を別ファイルに残しました。ノートを仕上げて、別ファイルを削除すると解消します。",
@@ -456,7 +549,10 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
       )}
       {held.length > 0 && (
         <div className="vw-sync-conflicts" role="status">
-          <h4>{t(`同期していないファイル ${held.length} 件`, `${held.length} ${held.length === 1 ? "file isn't" : "files aren't"} synced`)}</h4>
+          <h4>
+            <span className="vw-notice-icon" aria-hidden="true"><AlertCircle size={16} /></span>
+            {t(`同期していないファイル ${held.length} 件`, `${held.length} ${held.length === 1 ? "file isn't" : "files aren't"} synced`)}
+          </h4>
           <p className="vw-account-sub">
             {t(
               "名前がこのパソコンでは使えないため、GitHub にだけあります。GitHub で名前を変えると同期します。",
@@ -475,20 +571,23 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
         </div>
       )}
       <div className="vw-sync-row">
-        <span className="vw-mcp-label">{t(".obsidian/ の設定も同期", "Also sync .obsidian/ settings")}</span>
-        <Choices
-          label={t(".obsidian/ の設定も同期", "Also sync .obsidian/ settings")}
-          value={o.obsidian ? "on" : "off"}
-          disabled={toggle.disabled || busy !== null}
-          options={[
-            ["on", t("オン", "On")],
-            ["off", t("オフ", "Off")],
-          ]}
-          onChange={(value) => {
-            if ((value === "on") === o.obsidian) return;
-            void run([{ action: value === "on" ? "obsidian-on" : "obsidian-off" }]);
-          }}
-        />
+        <div className="vw-setting-row">
+          <span className="vw-setting-label">
+            <span className="vw-setting-label-icon" aria-hidden="true"><Sliders size={15} /></span>
+            {t(".obsidian/ の設定も同期", "Also sync .obsidian/ settings")}
+          </span>
+          <Switch
+            label={t(".obsidian/ の設定も同期", "Also sync .obsidian/ settings")}
+            checked={o.obsidian}
+            disabled={toggle.disabled || busy !== null}
+            onLabel={t("オン", "On")}
+            offLabel={t("オフ", "Off")}
+            onChange={(on) => {
+              if (on === o.obsidian) return;
+              void run([{ action: on ? "obsidian-on" : "obsidian-off" }]);
+            }}
+          />
+        </div>
         <p className="vw-dialog-note">
           {toggle.reason ??
             t(
@@ -499,14 +598,22 @@ function ReadyView({ overview: o, busy, repoPrivate, run, open }: {
       </div>
       <div className="vw-sync-actions">
         {o.daemon === "paused" ? (
-          <Button disabled={busy !== null} onClick={() => void run([{ action: "resume" }])}>{t("再開", "Resume")}</Button>
+          <Button disabled={busy !== null} onClick={() => void run([{ action: "resume" }])}>
+            <IconLabel icon={<Play size={15} />}>{t("再開", "Resume")}</IconLabel>
+          </Button>
         ) : (
-          <Button disabled={busy !== null || o.daemon === "stopped"} onClick={() => void run([{ action: "pause" }])}>{t("一時停止", "Pause")}</Button>
+          <Button disabled={busy !== null || o.daemon === "stopped"} onClick={() => void run([{ action: "pause" }])}>
+            <IconLabel icon={<Pause size={15} />}>{t("一時停止", "Pause")}</IconLabel>
+          </Button>
         )}
         {o.autostart ? (
-          <Button disabled={busy !== null} onClick={() => void run([{ action: "uninstall" }])}>{t("バックグラウンド同期を止める", "Stop background sync")}</Button>
+          <Button disabled={busy !== null} onClick={() => void run([{ action: "uninstall" }])}>
+            <IconLabel icon={<Square size={14} />}>{t("バックグラウンド同期を止める", "Stop background sync")}</IconLabel>
+          </Button>
         ) : (
-          <Button disabled={busy !== null} onClick={() => void run([{ action: "install" }])}>{t("バックグラウンド同期を始める", "Start background sync")}</Button>
+          <Button disabled={busy !== null} onClick={() => void run([{ action: "install" }])}>
+            <IconLabel icon={<RefreshCw size={14} />}>{t("バックグラウンド同期を始める", "Start background sync")}</IconLabel>
+          </Button>
         )}
       </div>
     </>

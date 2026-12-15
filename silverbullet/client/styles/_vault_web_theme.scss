@@ -1042,16 +1042,36 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
 
 .vw-shortcuts {
   margin: 0;
+
   > div {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
     gap: 8px 20px;
-    padding: 6px 0;
+    padding: 7px 0;
+
+    + div {
+      border-top: 1px solid var(--ui-surface-border-color);
+    }
   }
+
   dd { margin: 0; color: var(--subtle-color); }
-  kbd { font: inherit; white-space: nowrap; }
+
+  // キーは、キーボードのキーの形（薄い枠と下の厚み）にする。字が読めなくても押すキーだと分かる
+  kbd {
+    display: inline-block;
+    padding: 1px 7px;
+    border: 1px solid var(--panel-border-color);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--subtle-background-color);
+    color: var(--root-color);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
 }
 
 .vw-dialog-meta {
@@ -1273,13 +1293,24 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 
   // 控えめな操作（枠だけ）。主な操作は class が "sb-button sb-button-primary" なので、ここで上書きしない
-  .sb-button:not(.sb-button-primary):not(.sb-button-danger) {
+  .sb-button:not(.sb-button-primary):not(.sb-button-danger):not(.vw-button-danger-outline) {
     border-color: var(--ui-surface-border-color);
     background: transparent;
     color: var(--root-color);
 
     &:hover {
       background: var(--ui-surface-hover-background-color);
+    }
+  }
+
+  // 消す操作の入口。塗りつぶしは確認の最後のボタンだけにし、これは枠と色で危なさを示す
+  .sb-button.vw-button-danger-outline {
+    border-color: color-mix(in srgb, var(--danger-color) 45%, transparent);
+    background: transparent;
+    color: var(--danger-color);
+
+    &:hover {
+      background: color-mix(in srgb, var(--danger-color) 8%, transparent);
     }
   }
 
@@ -1753,15 +1784,51 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
     font-size: 16px;
     font-weight: 600;
   }
+
+  // 設定の見出し（components/vault_web_settings_ui.tsx の SettingsSection）。アイコンで何の欄か示す
+  h3.vw-settings-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
 }
 
-// 並んだ選択肢（選んでいるものに色を付ける）
+.vw-settings-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--subtle-background-color);
+  color: var(--ui-accent-text-color);
+}
+
+// ボタンやラベルの中のアイコン＋文字
+.vw-icon-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vw-icon-label-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+// 並んだ選択肢（選んでいるものに色とチェックを付ける）
 .vw-choices {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 
   button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     min-height: 34px;
     padding: 4px 14px;
     border: 1px solid var(--panel-border-color);
@@ -1783,6 +1850,50 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 }
 
+.vw-choice-icon,
+.vw-choice-check {
+  display: inline-flex;
+  flex: none;
+}
+
+.vw-choice-check {
+  margin-left: 2px;
+}
+
+// アイコンを上に置いた大きめの選択肢（テーマ）。選んでいるものには右上にチェックを付ける
+.vw-choices-tiles button {
+  position: relative;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 86px;
+  padding: 10px 12px;
+
+  .vw-choice-check {
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    margin: 0;
+  }
+}
+
+// 言語の見本。English は A、日本語は あ
+.vw-lang-glyph {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+// 文字サイズの見本。ボタンの中で実際の大きさで A を出す
+.vw-size-glyph {
+  display: inline-block;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.vw-size-glyph[data-size="small"] { font-size: 12px; }
+.vw-size-glyph[data-size="normal"] { font-size: 15px; }
+.vw-size-glyph[data-size="large"] { font-size: 19px; }
+
 // テーマカラーの選択（components/vault_web_dialogs.tsx の AccentChoices）
 .vw-accents {
   display: flex;
@@ -1792,6 +1903,9 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
 }
 
 .vw-accent-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1799,6 +1913,7 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   border-radius: 50%;
   background: var(--vw-swatch) content-box;
   box-shadow: 0 0 0 1px var(--panel-border-color);
+  color: var(--vw-swatch-check, #fff);
   cursor: pointer;
 
   &[aria-checked="true"] {
@@ -1829,6 +1944,98 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
     background: none;
     cursor: pointer;
   }
+}
+
+// スイッチ（components/vault_web_settings_ui.tsx の Switch）。つまみの位置と色で入り切りが分かる
+.vw-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ui-accent-color);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+.vw-switch-track {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  border: 1px solid var(--panel-border-color);
+  border-radius: 999px;
+  background: var(--subtle-background-color);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.vw-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--root-background-color);
+  box-shadow: 0 0 0 1px var(--panel-border-color);
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.vw-switch[aria-checked="true"] .vw-switch-track {
+  border-color: var(--ui-accent-color);
+  background: var(--ui-accent-color);
+}
+
+.vw-switch[aria-checked="true"] .vw-switch-thumb {
+  transform: translateX(18px);
+  background: var(--ui-accent-contrast-color);
+  box-shadow: none;
+}
+
+.vw-switch-state {
+  min-width: 3em;
+  color: var(--subtle-color);
+  text-align: left;
+}
+
+.vw-switch-row {
+  margin: 4px 0 8px;
+}
+
+.vw-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.vw-setting-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.vw-setting-label-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--subtle-color);
 }
 
 .vw-confirm {
@@ -1892,6 +2099,49 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   margin-top: 12px;
 }
 
+// 長い説明は折りたためるようにする（「使い方と許可」）。見出しに矢印を置く
+.vw-more {
+  margin: 8px 0 4px;
+  color: var(--subtle-color);
+  font-size: 13px;
+
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--subtle-color);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &:hover {
+      color: var(--ui-accent-text-color);
+    }
+  }
+
+  .vw-more-chevron {
+    display: inline-flex;
+    transition: transform 0.15s;
+  }
+
+  &[open] .vw-more-chevron {
+    transform: rotate(180deg);
+  }
+
+  ul {
+    margin: 8px 0 0;
+    padding-left: 20px;
+    line-height: 1.7;
+  }
+
+  li + li {
+    margin-top: 2px;
+  }
+}
+
 // URL の欄のすぐ下。コネクタのアイコンの見本とダウンロード
 .vw-mcp-icon {
   display: flex;
@@ -1909,6 +2159,19 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 }
 
+.vw-mcp-icon-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+}
+
 // デスクトップ版だけの「このパソコンの内蔵サーバー」。リモートの説明と線で分ける
 .vw-mcp-local {
   margin-top: 20px;
@@ -1922,11 +2185,43 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 }
 
+.vw-subhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vw-subhead-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--subtle-background-color);
+  color: var(--ui-accent-text-color);
+}
+
 .vw-mcp-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 4px;
   color: var(--subtle-color);
   font-size: 12px;
+}
+
+.vw-mcp-label-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.vw-copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 124px;
 }
 
 .vw-mcp-value {
@@ -1955,8 +2250,11 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
 // 設定のページの「Obsidian と同期」（components/vault_web_obsidian_sync_section.tsx）。デスクトップ版だけ
 .vw-sync-facts {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 14px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--panel-border-color);
+  border-radius: 8px;
 
   > div {
     display: grid;
@@ -1966,14 +2264,29 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 
   dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     color: var(--subtle-color);
     font-size: 13px;
+  }
+
+  .vw-fact-icon {
+    display: inline-flex;
+    flex: none;
   }
 
   dd {
     margin: 0;
     min-width: 0;
     font-size: 14px;
+  }
+
+  @media (max-width: 560px) {
+    > div {
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
   }
 }
 
@@ -2025,9 +2338,17 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   border-radius: 8px;
 
   h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0 0 6px;
     font-size: 15px;
     font-weight: 600;
+  }
+
+  .vw-notice-icon {
+    display: inline-flex;
+    flex: none;
   }
 
   ul {
@@ -2084,15 +2405,37 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
     }
   }
 
+  // 終わった手順は、番号の代わりにチェックを付ける
+  > li[data-done]::before {
+    content: "✓";
+    border-color: var(--ui-accent-color);
+    background: var(--ui-accent-color);
+    color: var(--ui-accent-contrast-color);
+    font-weight: 700;
+  }
+
   h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 1px 0 8px;
     font-size: 15px;
     font-weight: 600;
   }
 
+  .vw-step-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--ui-accent-text-color);
+  }
+
   .vw-sync-actions {
     margin-top: 8px;
   }
+}
+
+.vw-sync-hint {
+  margin: 8px 0 0 !important;
 }
 
 .vw-sync-preview-repo {
@@ -2122,7 +2465,16 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   }
 
   dt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 14px;
+  }
+
+  .vw-preview-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--subtle-color);
   }
 
   dd {
@@ -2143,6 +2495,10 @@ html[data-vw-font-size="large"] #sb-main .cm-editor {
   > div[data-attention] .vw-sync-preview-count {
     color: #d97706;
     font-weight: 600;
+  }
+
+  > div[data-attention] .vw-preview-icon {
+    color: #d97706;
   }
 
   @media (max-width: 560px) {
