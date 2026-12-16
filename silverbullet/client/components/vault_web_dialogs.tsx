@@ -7,21 +7,32 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import {
+  AlertCircle,
   Book,
+  Check,
   Clock,
+  Command,
+  Droplet,
   ExternalLink,
   GitBranch,
   Github,
   Globe,
+  HardDrive,
   Lock,
+  Monitor,
+  Moon,
   Package,
   RefreshCw,
   Settings,
   Send,
   Share2,
+  Sun,
+  Trash2,
+  Type,
   User,
 } from "preact-feather";
 import { Button } from "@silverbulletmd/silverbullet/ui";
+import { Choices, IconLabel, SettingsSection, Switch } from "./vault_web_settings_ui.tsx";
 import type { Client } from "../client.ts";
 import type { CommandHook } from "../plugos/hooks/command.ts";
 import { shortcutKeys, vaultShortcuts } from "../vault_web_shortcuts.ts";
@@ -42,6 +53,7 @@ import { errorReportsEnabled, saveErrorReportsSetting } from "../vault_web_error
 import { showSignInToOpen, SignInToOpenView } from "./vault_web_sign_in_view.tsx";
 import {
   accentPresets,
+  accentVariables,
   clearAccent,
   readAccent,
   saveAccent,
@@ -250,55 +262,29 @@ export async function wipeThisDevice(client: Client, waitMs = 3000): Promise<voi
 
 // --- 部品 ---
 
-export function Choices<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  disabled = false,
-}: {
-  label: string;
-  options: [T, string][];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="vw-choices" role="radiogroup" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button
-          type="button"
-          key={key}
-          role="radio"
-          aria-checked={value === key}
-          disabled={disabled}
-          onClick={() => onChange(key)}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** テーマカラー。用意した色の丸と、好きな色を選ぶ欄 */
 function AccentChoices({ value, onChange }: { value: string; onChange: (color: string) => void }) {
   const preset = accentPresets.some((p) => p.color === value);
   return (
     <div className="vw-accents" role="radiogroup" aria-label={t("テーマカラー", "Accent color")}>
-      {accentPresets.map((p) => (
-        <button
-          type="button"
-          key={p.color}
-          role="radio"
-          aria-checked={value === p.color}
-          aria-label={t(p.ja, p.en)}
-          title={t(p.ja, p.en)}
-          className="vw-accent-swatch"
-          style={{ "--vw-swatch": p.color }}
-          onClick={() => onChange(p.color)}
-        />
-      ))}
+      {accentPresets.map((p) => {
+        const contrast = accentVariables(p.color)["--vw-accent-contrast"] ?? "#fff";
+        return (
+          <button
+            type="button"
+            key={p.color}
+            role="radio"
+            aria-checked={value === p.color}
+            aria-label={t(p.ja, p.en)}
+            title={t(p.ja, p.en)}
+            className="vw-accent-swatch"
+            style={{ "--vw-swatch": p.color, "--vw-swatch-check": contrast }}
+            onClick={() => onChange(p.color)}
+          >
+            {value === p.color && <Check size={15} aria-hidden="true" />}
+          </button>
+        );
+      })}
       <label className="vw-accent-custom" data-checked={preset ? undefined : "true"}>
         <input
           type="color"
@@ -306,6 +292,7 @@ function AccentChoices({ value, onChange }: { value: string; onChange: (color: s
           onInput={(e) => onChange((e.currentTarget as HTMLInputElement).value)}
         />
         {t("好きな色", "Custom")}
+        {!preset && <Check size={13} aria-hidden="true" />}
       </label>
     </div>
   );
@@ -314,12 +301,17 @@ function AccentChoices({ value, onChange }: { value: string; onChange: (color: s
 /** 押すと、その場で「本当に〜しますか」を出す。元の確認画面はボタンが英語なので使わない */
 function ConfirmAction({
   label,
+  icon,
+  tone = "default",
   question,
   confirmLabel,
   busyLabel,
   onConfirm,
 }: {
   label: string;
+  icon?: ComponentChildren;
+  /** 入口のボタンを、消す操作の見た目（赤い枠）にする */
+  tone?: "default" | "danger";
   question: string;
   confirmLabel: string;
   busyLabel: string;
@@ -327,7 +319,14 @@ function ConfirmAction({
 }) {
   const [step, setStep] = useState<"idle" | "asking" | "busy">("idle");
   if (step === "idle") {
-    return <Button onClick={() => setStep("asking")}>{label}</Button>;
+    return (
+      <Button
+        class={tone === "danger" ? "vw-button-danger-outline" : undefined}
+        onClick={() => setStep("asking")}
+      >
+        <IconLabel icon={icon}>{label}</IconLabel>
+      </Button>
+    );
   }
   return (
     <div className="vw-confirm" role="alert">
@@ -377,17 +376,17 @@ function SettingsPage({ client }: { client: Client }) {
   return (
     <PageFrame page="settings">
       <p className="vw-dialog-note">
-        {t("設定はこのブラウザにのみ保存されます。", "Settings are saved in this browser only.")}
+        {t("設定はこの端末にのみ保存されます。", "Settings are saved on this device only.")}
       </p>
-      <Section title={t("言語", "Language")}>
+      <SettingsSection icon={<Globe size={16} />} title={t("言語", "Language")}>
         <Choices<LanguageSetting>
           label={t("言語", "Language")}
           value={languageSetting}
           options={[
-            ["auto", t("システム言語", "System language")],
+            ["auto", t("システム言語", "System language"), <Monitor size={15} />],
             // 選ぶ人がその言語を読めるとは限らないので、言語の名前はその言語で書く
-            ["en", "English"],
-            ["ja", "日本語"],
+            ["en", "English", <span className="vw-lang-glyph">A</span>],
+            ["ja", "日本語", <span className="vw-lang-glyph">あ</span>],
           ]}
           onChange={(value) => {
             if (value === languageSetting) return;
@@ -395,15 +394,16 @@ function SettingsPage({ client }: { client: Client }) {
             location.reload();
           }}
         />
-      </Section>
-      <Section title={t("テーマ", "Theme")}>
+      </SettingsSection>
+      <SettingsSection icon={<Sun size={16} />} title={t("テーマ", "Theme")}>
         <Choices
           label={t("テーマ", "Theme")}
+          tiles
           value={scheme}
           options={[
-            ["auto", t("システム設定", "System")],
-            ["light", t("ライト", "Light")],
-            ["dark", t("ダーク", "Dark")],
+            ["auto", t("システム", "System"), <Monitor size={20} />],
+            ["light", t("ライト", "Light"), <Sun size={20} />],
+            ["dark", t("ダーク", "Dark"), <Moon size={20} />],
           ]}
           onChange={(value) => {
             setScheme(value);
@@ -412,8 +412,8 @@ function SettingsPage({ client }: { client: Client }) {
             );
           }}
         />
-      </Section>
-      <Section title={t("テーマカラー", "Accent color")}>
+      </SettingsSection>
+      <SettingsSection icon={<Droplet size={16} />} title={t("テーマカラー", "Accent color")}>
         <AccentChoices
           value={accent}
           onChange={(color) => {
@@ -421,15 +421,15 @@ function SettingsPage({ client }: { client: Client }) {
             saveAccent(color);
           }}
         />
-      </Section>
-      <Section title={t("文字サイズ", "Text size")}>
+      </SettingsSection>
+      <SettingsSection icon={<Type size={16} />} title={t("文字サイズ", "Text size")}>
         <Choices
           label={t("文字サイズ", "Text size")}
           value={fontSize}
           options={[
-            ["small", t("小", "Small")],
-            ["normal", t("標準", "Default")],
-            ["large", t("大", "Large")],
+            ["small", t("小", "Small"), <span className="vw-size-glyph" data-size="small">A</span>],
+            ["normal", t("標準", "Default"), <span className="vw-size-glyph" data-size="normal">A</span>],
+            ["large", t("大", "Large"), <span className="vw-size-glyph" data-size="large">A</span>],
           ]}
           onChange={(value) => {
             setFontSize(value);
@@ -437,32 +437,33 @@ function SettingsPage({ client }: { client: Client }) {
             client.editorView?.requestMeasure();
           }}
         />
-      </Section>
+      </SettingsSection>
       {/* AI アプリからノートを読む（MCP）。URL・足し方・内蔵サーバーとの使い分けはここだけに書く */}
       <McpSection client={client} />
       {/* Obsidian で編集する同期フォルダ（デスクトップ版だけ。同期は CLI の常駐が続ける） */}
       {isDesktopApp() && <ObsidianSyncSection client={client} />}
-      <Section title={t("エラーの報告", "Error reports")}>
-        <Choices
-          label={t("エラーの報告", "Error reports")}
-          value={errorReports}
-          options={[
-            ["on", t("送る", "Send")],
-            ["off", t("送らない", "Don't send")],
-          ]}
-          onChange={(value) => {
-            setErrorReports(value);
-            saveErrorReportsSetting(value === "on");
-          }}
-        />
+      <SettingsSection icon={<AlertCircle size={16} />} title={t("エラーの報告", "Error reports")}>
+        <div className="vw-switch-row">
+          <Switch
+            label={t("エラーの報告", "Error reports")}
+            checked={errorReports === "on"}
+            onLabel={t("送る", "Send")}
+            offLabel={t("送らない", "Don't send")}
+            onChange={(on) => {
+              const value = on ? "on" : "off";
+              setErrorReports(value);
+              saveErrorReportsSetting(value === "on");
+            }}
+          />
+        </div>
         <p className="vw-dialog-note">
           {t(
             "アプリで起きたエラーを開発元に送り、不具合の修正に使います。ノートの本文やファイル名は送りません。",
             "Sends errors that happen in the app to the developers so they can fix problems. Note contents and file names are never sent.",
           )}
         </p>
-      </Section>
-      <Section title={t("キーボードショートカット", "Keyboard shortcuts")}>
+      </SettingsSection>
+      <SettingsSection icon={<Command size={16} />} title={t("キーボードショートカット", "Keyboard shortcuts")}>
         <dl className="vw-shortcuts">
           {vaultShortcuts.map((shortcut) => (
             <div key={shortcut.command}>
@@ -474,19 +475,21 @@ function SettingsPage({ client }: { client: Client }) {
         <p className="vw-dialog-note">
           {t("移動の取り消し履歴は、再読み込みするとリセットされます。", "File move history resets when you reload.")}
         </p>
-      </Section>
-      <Section title={t("保存データ", "Stored data")}>
+      </SettingsSection>
+      <SettingsSection icon={<HardDrive size={16} />} title={t("保存データ", "Stored data")}>
         <p>
           {t(
-            "ノートが正しく表示されない場合は、このブラウザに保存されたデータを削除してください。ノートをGitHubから取得し直し、表示設定も初期状態に戻ります。",
-            "If your notes don't display correctly, delete the data stored in this browser. Your notes will be downloaded again from GitHub, and display settings will be reset.",
+            "ノートが正しく表示されないときは、この端末に保存したデータを削除して、GitHub から読み込み直します。GitHub のノートは消えず、表示設定は初期状態に戻ります。",
+            "If your notes don't display correctly, clear the data stored on this device and download them again from GitHub. Your notes on GitHub aren't deleted; display settings return to their defaults.",
           )}
         </p>
         <ConfirmAction
           label={t("データを削除", "Delete data")}
+          icon={<Trash2 size={15} />}
+          tone="danger"
           question={t(
-            "このブラウザに保存されたデータを削除して、ページを再読み込みします。GitHub上のノートには影響しません。",
-            "This deletes the data stored in this browser and reloads the page. Your notes on GitHub are not affected.",
+            "この端末に保存されたデータを削除して、ページを再読み込みします。GitHub のノートには影響しません。",
+            "This deletes the data stored on this device and reloads the page. Your notes on GitHub are not affected.",
           )}
           confirmLabel={t("削除する", "Delete")}
           busyLabel={t("削除中…", "Deleting…")}
@@ -495,7 +498,7 @@ function SettingsPage({ client }: { client: Client }) {
             location.reload();
           }}
         />
-      </Section>
+      </SettingsSection>
       <p className="vw-dialog-meta">
         {t("バージョン", "Version")} {version} ·{" "}
         <a
