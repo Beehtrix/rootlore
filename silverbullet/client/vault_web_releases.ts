@@ -6,6 +6,26 @@ export type Release = { version: string; date: string; ja: string[]; en: string[
 
 export const releases: Release[] = [
   {
+    version: "0.0.20",
+    date: "2026-12-16",
+    ja: [
+      "設定画面を見直しました。各欄にアイコンを付け、言語・テーマ・文字サイズは見本から選べます。選んでいるものにはチェックが付き、エラー報告はスイッチで切り替えます。",
+      "AI アプリ（MCP）の設定で、長い説明を「使い方と許可」にたたみました。接続の許可画面では「読み取りだけを許可する」を「詳細設定」に入れ、ログイン中のアカウントを表示します。",
+      "AI アプリ（MCP）の設定から、コネクタ用のアイコンをダウンロードできます。",
+      "Obsidian と同期を始めるとき、取り込みの進み具合（件数と割合）が出ます。",
+      "Windows で作れない、末尾が空白やドットの名前のノートも、その部分を外した名前で手元に置いて同期します。GitHub 側の名前は変わりません。",
+      "ノート内の表を、枠線で区切るシンプルな見た目にしました。長い文字はセル内で折り返し、表は本文の幅いっぱいに広がります。",
+    ],
+    en: [
+      "Redesigned the Settings screen. Each section has an icon, language, theme and text size are chosen from live previews, the selected choice shows a check, and error reporting is a switch.",
+      "In the AI apps (MCP) settings, the long explanation is folded into \"How it works and permissions\". On the permission screen, \"Allow read-only access\" moves into \"Advanced settings\", and the signed-in account is shown.",
+      "You can download the connector icon from the AI apps (MCP) settings.",
+      "When you start Obsidian sync, you now see progress (a count and a percentage) while notes are brought in.",
+      "On Windows, notes whose names end in a space or a dot are now synced under the name without it. Names on GitHub do not change.",
+      "Tables in notes now use a simple full-border look. Long text wraps inside cells, and tables fill the width of the note.",
+    ],
+  },
+  {
     version: "0.0.19",
     date: "2026-12-13",
     ja: [
